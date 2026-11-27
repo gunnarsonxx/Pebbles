@@ -336,6 +336,15 @@ export interface Recipe {
   steps: string[];
   custom?: boolean;
   hidden?: boolean; // a built-in recipe you don't want to see
+  source?: CookbookRef | null; // the cookbook it came from
+}
+
+export interface CookbookRef {
+  book: string;
+  author?: string | null;
+  isbn?: string | null;
+  cover?: string | null;
+  page?: number | null;
 }
 
 /** This week's meal prep: recipes and how many batches. */

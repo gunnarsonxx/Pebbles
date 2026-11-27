@@ -1234,6 +1234,24 @@ export function usedUp(m: RecipeMatch, batches = 1): PantryItem[] {
   return [...out.values()];
 }
 
+const AMOUNT_WORDS =
+  /^(?:(?:a|an|one|two|three|four|half|a few)\s+)?(?:(?:cups?|c\.|tablespoons?|tbsps?\.?|teaspoons?|tsps?\.?|pounds?|lbs?\.?|ounces?|oz\.?|grams?|g|kg|ml|liters?|quarts?|pints?|cans?|jars?|packages?|pkgs?\.?|sticks?|cloves?|heads?|bunch(?:es)?|pinch(?:es)?|dash(?:es)?|slices?|sprigs?|stalks?|handfuls?)\s+(?:of\s+)?)?/i;
+const DESCRIBING =
+  /\b(boneless|skinless|bone-in|skin-on|long-grain|short-grain|medium-grain|large|medium|small|extra-large|fresh|freshly|frozen|dried|ground|chopped|diced|minced|sliced|shredded|grated|peeled|softened|melted|cold|warm|room-temperature|unsalted|salted|low-sodium|reduced-fat|lean|whole|thinly|finely|roughly|cooked|uncooked|raw|ripe|packed|heaping|level|about|plus more)\b/g;
+
+/** What an ingredient line is called on a pantry shelf: "1 cup long-grain rice, rinsed" → "rice". */
+export function shelfName(text: string): string {
+  return lc(text)
+    .replace(/\(.*?\)/g, ' ')
+    .split(',')[0]
+    .replace(DESCRIBING, ' ')
+    .replace(/[^a-z\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/s\b/g, '')
+    .trim();
+}
+
 /** Your own recipe from plain text: one ingredient per line ("optional" or "(opt)" to mark extras). */
 export function parseIngredients(text: string): RecipeIngredient[] {
   return text
@@ -1244,9 +1262,10 @@ export function parseIngredients(text: string): RecipeIngredient[] {
       const optional = /\b(optional|opt\.?)\b|\(opt\)/i.test(l);
       const name = l
         .replace(/\(?\b(optional|opt\.?)\)?/gi, '')
-        .replace(/^[\d½¼¾/.\s]+(cups?|tbsp|tsp|lbs?|oz|cans?|g)?\s+/i, '')
+        .replace(/^[\d½⅓⅔¼¾⅛/.\s-]+/, '')
+        .replace(AMOUNT_WORDS, '')
         .trim();
-      const key = lc(name).replace(/s\b/g, '').trim();
+      const key = shelfName(name);
       return { name: l.replace(/\(?\b(optional|opt\.?)\)?/gi, '').trim(), match: key ? [key] : [], optional };
     });
 }

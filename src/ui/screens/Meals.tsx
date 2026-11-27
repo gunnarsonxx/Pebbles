@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
-import { CalendarCheck, Check, ChefHat, Clock, EyeOff, ListPlus, Minus, Plus, Sparkles, Trash2, Users, X } from 'lucide-react';
+import { BookOpen, CalendarCheck, Check, ChefHat, Clock, EyeOff, ListPlus, Minus, Plus, Sparkles, Trash2, Users, X } from 'lucide-react';
 import type { AppData } from '../../data/useData';
 import { Empty, Field, NumberInput, Sheet, TextInput, useConfirm, useToast, ShowMore } from '../components';
 import { allRecipes, BASICS_NOTE, matchRecipe, parseIngredients, prepShopping, usedUp, whatCanIMake, type RecipeMatch } from '../../core/recipes';
 import { addToList, addToPlan, clearCookedPlan, cooked, deleteRecipe, removeFromPlan, saveRecipe } from '../../data/pantryActions';
 import { uid } from '../../core/money';
 import { titleCase } from '../../core/text';
-import type { PantryItem, Recipe } from '../../core/types';
+import type { CookbookRef, PantryItem, Recipe } from '../../core/types';
+import { CookbookSheet } from '../sheets/CookbookSheet';
 import { type MealDetail } from '../../core/mealdb';
 import { findRecipes, loadRecipe, SOURCE_NAME, type RecipeHit, type RecipeKeys, type RecipeSource } from '../../core/recipeSearch';
 import { stockOf } from '../../core/pantry';
@@ -30,6 +31,9 @@ export function MealsView({ data, openPantry }: { data: AppData; openPantry: () 
   const [editing, setEditing] = useState<Recipe | 'new' | null>(null);
   const [planning, setPlanning] = useState(false);
   const [browse, setBrowse] = useState(false);
+  const [cookbook, setCookbook] = useState(false);
+  const [book, setBook] = useState<CookbookRef | null>(null);
+  const books = useMemo(() => [...new Map(data.customRecipes.filter((r) => r.source?.book).map((r) => [r.source!.book, r.source!])).values()], [data.customRecipes]);
   const recipes = useMemo(() => allRecipes(data.customRecipes), [data.customRecipes]);
   const shown = recipes.filter((r) => fits(r, filter));
   const { ready, almost } = useMemo(() => whatCanIMake(shown, data.pantry), [shown, data.pantry]);
@@ -168,15 +172,30 @@ export function MealsView({ data, openPantry }: { data: AppData; openPantry: () 
 
       <OnlineRecipes data={data} />
 
-      <div className="row between">
+      <div className="col gap-s">
         <span className="tiny muted">{BASICS_NOTE}</span>
-        <button className="btn small" onClick={() => setEditing('new')}>
-          <Plus /> My Own Recipe
-        </button>
+        <div className="row gap-s wrap">
+          <button className="btn small" onClick={() => setCookbook(true)}>
+            <BookOpen /> From a Cookbook
+          </button>
+          <button className="btn small" onClick={() => setEditing('new')}>
+            <Plus /> My Own Recipe
+          </button>
+        </div>
       </div>
 
       {open && <RecipeSheet data={data} recipe={open} onClose={() => setOpen(null)} onEdit={() => (setEditing(open), setOpen(null))} />}
-      {editing && <RecipeEditor recipe={editing === 'new' ? null : editing} onClose={() => setEditing(null)} />}
+      {editing && (
+        <RecipeEditor
+          recipe={editing === 'new' ? null : editing}
+          onClose={() => setEditing(null)}
+          onSaved={(r) => {
+            // from a cookbook: straight back for the next page
+            if (r.source && editing !== 'new' && !editing.id) setCookbook(true);
+          }}
+        />
+      )}
+      {cookbook && <CookbookSheet books={books} book={book} setBook={setBook} onDraft={(r) => (setCookbook(false), setEditing(r))} onClose={() => setCookbook(false)} />}
       {planning && <PlanSheet data={data} recipes={recipes} onClose={() => setPlanning(false)} />}
     </div>
   );
@@ -249,6 +268,15 @@ function RecipeSheet({ data, recipe, onClose, onEdit }: { data: AppData; recipe:
           </span>
           <span>{recipe.tags.map((t) => titleCase(t)).join(' · ')}</span>
         </div>
+        {recipe.source && (
+          <div className="row gap-s small ink2">
+            <BookOpen size={15} />{' '}
+            <span>
+              From <i>{recipe.source.book}</i>
+              {recipe.source.page ? `, p. ${recipe.source.page}` : ''}
+            </span>
+          </div>
+        )}
         <div>
           <div className="eyebrow">Ingredients</div>
           <div className="list">
@@ -389,7 +417,7 @@ function PlanSheet({ data, recipes, onClose }: { data: AppData; recipes: Recipe[
   );
 }
 
-function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () => void }) {
+function RecipeEditor({ recipe, onClose, onSaved }: { recipe: Recipe | null; onClose: () => void; onSaved?: (r: Recipe) => void }) {
   const toast = useToast();
   const [name, setName] = useState(recipe?.name ?? '');
   const [minutes, setMinutes] = useState<number | null>(recipe?.minutes ?? 20);
@@ -397,18 +425,20 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
   const [tags, setTags] = useState<string[]>(recipe?.tags ?? []);
   const [ings, setIngs] = useState((recipe?.ingredients ?? []).map((i) => `${i.name}${i.optional ? ' (optional)' : ''}`).join('\n'));
   const [steps, setSteps] = useState((recipe?.steps ?? []).join('\n'));
+  const [page, setPage] = useState<number | null>(recipe?.source?.page ?? null);
+  const fromBook = !!recipe?.source && !recipe.id;
   const parsed = parseIngredients(ings);
   return (
     <Sheet
-      title={recipe ? 'Edit Recipe' : 'Your Own Recipe'}
+      title={fromBook ? 'Check the Recipe' : recipe ? 'Edit Recipe' : 'Your Own Recipe'}
       onClose={onClose}
       footer={
         <button
           className="btn primary"
           disabled={!name.trim() || !parsed.length}
           onClick={async () => {
-            await saveRecipe({
-              id: recipe?.id ?? uid('rcp_'),
+            const saved: Recipe = {
+              id: recipe?.id || uid('rcp_'),
               name: name.trim(),
               minutes: minutes ?? 20,
               servings: servings ?? 2,
@@ -419,9 +449,12 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
                 .map((s) => s.trim())
                 .filter(Boolean),
               custom: true,
-            });
-            toast('Recipe saved');
+              source: recipe?.source ? { ...recipe.source, page } : null,
+            };
+            await saveRecipe(saved);
+            toast(fromBook ? 'Recipe saved. Ready for the next page.' : 'Recipe saved');
             onClose();
+            onSaved?.(saved);
           }}
         >
           Save
@@ -429,9 +462,26 @@ function RecipeEditor({ recipe, onClose }: { recipe: Recipe | null; onClose: () 
       }
     >
       <div className="col gap-l">
+        {fromBook && (
+          <p className="small ink2" style={{ margin: 0 }}>
+            Read from your photo. Fix anything that came out wrong, then save.
+          </p>
+        )}
         <Field label="Name">
           <TextInput value={name} onChange={setName} placeholder="Grandma’s Chicken Casserole" />
         </Field>
+        {recipe?.source && (
+          <div className="form-grid two">
+            <Field label="Cookbook">
+              <div className="small" style={{ paddingTop: 10 }}>
+                {recipe.source.book}
+              </div>
+            </Field>
+            <Field label="Page">
+              <NumberInput value={page} onChange={setPage} allowEmpty />
+            </Field>
+          </div>
+        )}
         <div className="form-grid two">
           <Field label="Minutes">
             <NumberInput value={minutes} onChange={setMinutes} />
