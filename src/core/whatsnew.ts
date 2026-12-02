@@ -8,6 +8,16 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: 3,
+    date: '2026-12-02',
+    title: 'Cookbooks, gas and a car reminder',
+    items: [
+      'Meals → From a Cookbook: scan a cookbook’s barcode, photograph a recipe page, check it and save. Read on your phone.',
+      'Gas log: if you forgot to log a fill-up, turn on “I Missed Logging One” and that stretch is left out of your mpg. A stretch with impossibly high mpg is left out on its own.',
+      'Android: the bell on the Gas card sets up a reminder to log your odometer when your phone connects to your car or Android Auto starts.',
+    ],
+  },
+  {
     id: 2,
     date: '2026-11-25',
     title: 'Roommate bills, clearer',
