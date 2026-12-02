@@ -50,7 +50,7 @@ export function DrivingCard({ data }: { data: AppData }) {
           <div className="eyebrow row gap-s">
             <Car size={14} /> Your Driving
           </div>
-          <div className="small muted">Log the odometer when you get in the car; add gallons when you fill up.</div>
+          <div className="small muted">Log the odometer whenever you think of it. Missed trips are fine: the miles still add up.</div>
         </div>
         <div className="row gap-s">
           {carSupported && (
@@ -86,7 +86,11 @@ export function DrivingCard({ data }: { data: AppData }) {
               <div className="small muted">Mileage</div>
               <div className="big-number">{mpg ? `${mpg} mpg` : '—'}</div>
               <div className="tiny muted">
-                {s.mpgFrom === 'fillups' ? `from ${s.fillups} fill-up${s.fillups === 1 ? '' : 's'}` : s.mpgFrom === 'dash' ? 'from your dash' : 'from Settings until you log a fill-up'}
+                {s.mpgFrom === 'dash'
+                  ? `from your dash, ${s.dashReadings} drive${s.dashReadings === 1 ? '' : 's'}${s.fillupMpg ? ` · fill-ups say ${s.fillupMpg}` : ''}`
+                  : s.mpgFrom === 'fillups'
+                    ? `from ${s.fillups} fill-up${s.fillups === 1 ? '' : 's'}`
+                    : 'from Settings until you log your dash mpg'}
               </div>
             </div>
           </div>
@@ -106,15 +110,8 @@ export function DrivingCard({ data }: { data: AppData }) {
           </div>
           {s.skipped.length > 0 && (
             <p className="tiny warn" style={{ margin: '8px 0 0' }}>
-              Left out of your mpg:{' '}
-              {s.skipped
-                .map((k) =>
-                  k.reason === 'missed'
-                    ? `${fmtShort(k.from)} – ${fmtShort(k.to)} (you missed logging a fill-up)`
-                    : `${fmtShort(k.from)} – ${fmtShort(k.to)} (${k.mpg} mpg is too high to be right; probably a fill-up that wasn’t logged)`,
-                )
-                .join('; ')}
-              . The miles still count.
+              Left out of your mpg: {s.skipped.map((k) => `${fmtShort(k.from)} – ${fmtShort(k.to)} (${k.mpg} mpg is too high to be right; probably a fill-up that wasn’t logged)`).join('; ')}. The
+              miles still count.
             </p>
           )}
           <p className="tiny muted" style={{ margin: '8px 0 0' }}>
@@ -151,7 +148,7 @@ function DriveHistory({ data }: { data: AppData }) {
                 {fmtShort(e.date)}
                 {prev ? ` · +${mi(e.odometer - prev.odometer)}` : ''}
                 {e.gallons ? ` · filled ${e.gallons} gal${e.perGallon ? ` at ${usd(e.perGallon)}` : ''}` : ''}
-                {e.missedBefore ? ' · after one you didn’t log' : ''}
+                {e.missedTrip ? ' · after a trip you didn’t log' : ''}
                 {e.dashMpg ? ` · dash ${e.dashMpg} mpg` : ''}
               </div>
             </div>
@@ -197,7 +194,7 @@ function DriveSheet({ data, onClose }: { data: AppData; onClose: () => void }) {
   // mpg since your last full fill-up (readings in between are fine; partial fills in between add their gallons)
   const lastFull = data.drives.find((d) => d.gallons && d.full !== false) ?? null;
   const preview =
-    filled && !missed && gal && full && lastFull && odo != null && odo > lastFull.odometer
+    filled && gal && full && lastFull && odo != null && odo > lastFull.odometer
       ? fillupMpg(
           [...data.drives.filter((d) => d.odometer >= lastFull.odometer), { id: 'x', date: data.today, at: Date.now(), odometer: odo, gallons: gal, full }].sort((a, b) => a.odometer - b.odometer),
         )
@@ -221,7 +218,7 @@ function DriveSheet({ data, onClose }: { data: AppData; onClose: () => void }) {
               gallons: filled ? gal : null,
               perGallon: filled ? (ppg ?? (total && gallons ? Math.round((total / gallons) * 1000) / 1000 : null)) : null,
               full: filled ? full : undefined,
-              missedBefore: filled && missed ? true : undefined,
+              missedTrip: missed ? true : undefined,
               txnId: filled ? usedTxn : null,
             };
             await store.put('drives', e);
@@ -239,7 +236,13 @@ function DriveSheet({ data, onClose }: { data: AppData; onClose: () => void }) {
         </Field>
         {since != null && since >= 0 && <div className="small ink2">{mi(since)} since your last reading.</div>}
         {bad && <div className="small bad">That’s lower than your last reading ({mi(last!.odometer)}). Check the number.</div>}
-        <Field label="Average MPG on Your Dash (Optional)" hint="If your car shows one">
+        <ToggleRow
+          title="I Missed Logging a Trip Before This"
+          hint="The miles still count. Your dash mpg below counts as this drive’s only, not spread over the trips you didn’t log."
+          on={missed}
+          onChange={setMissed}
+        />
+        <Field label="MPG on Your Dash (Optional)" hint="For this drive. Leave it blank if you don’t have it.">
           <NumberInput value={dash} onChange={setDash} allowEmpty suffix="mpg" ariaLabel="Dash mpg" />
         </Field>
         {gasCharges.length > 0 && (
@@ -297,18 +300,11 @@ function DriveSheet({ data, onClose }: { data: AppData; onClose: () => void }) {
               </Field>
             </div>
             <ToggleRow title="Filled to Full" hint="Turn off if you only put in some" on={full} onChange={setFull} />
-            <ToggleRow
-              title="I Missed Logging One Since Last Time"
-              hint="Pebbles keeps the miles but leaves this stretch out of your mpg, since the gallons from the one you missed aren’t here"
-              on={missed}
-              onChange={setMissed}
-            />
             {todaysFuel && <div className="tiny muted">Filled in from today’s gas receipt.</div>}
             {preview &&
               (usual && preview.mpg > usual * 1.5 ? (
                 <div className="small warn">
-                  That would be {preview.mpg} mpg, far above your usual {usual}. If you filled up in between without logging it, turn on I Missed Logging One. Otherwise Pebbles leaves this stretch out
-                  on its own.
+                  That would be {preview.mpg} mpg, far above your usual {usual}, which usually means a fill-up in between wasn’t logged. Pebbles leaves this stretch out of your fill-up mpg.
                 </div>
               ) : (
                 <div className="small good">That works out to {preview.mpg} mpg since your last fill-up.</div>

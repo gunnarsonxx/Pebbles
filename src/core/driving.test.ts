@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { drivingStats, fillupMpg, monthlyFuelCost, trustworthy } from './driving';
+import { dashMpg, drivingStats, fillupMpg, monthlyFuelCost, trustworthy } from './driving';
 import { sellsGas, googleSellsGas } from './gas';
 import { projectSavings, monthlyRate } from './savingsAccount';
 import type { DriveEntry } from './types';
@@ -20,9 +20,11 @@ describe('driving log', () => {
     expect(s.milesPerDay).toBe(32.6); // 652 mi over 20 days
     expect(s.milesPerMonth).toBe(991);
     expect(fillupMpg(log)).toMatchObject({ mpg: 29.24, fillups: 2, skipped: [] }); // 652 mi ÷ 22.3 gal
-    expect(s.mpgFrom).toBe('fillups');
+    expect(s.mpgFrom).toBe('dash'); // your dash comes first
+    expect(s.mpg).toBe(27.8);
+    expect(s.fillupMpg).toBe(29.24); // shown next to it
     expect(trustworthy(s)).toBe(true);
-    expect(monthlyFuelCost(s.milesPerMonth, s.mpg!, 2.99)).toBe(101.34);
+    expect(monthlyFuelCost(s.milesPerMonth, 29.24, 2.99)).toBe(101.34);
   });
   it('splits miles between work days and days off', () => {
     const work = new Set(['2026-11-03', '2026-11-04', '2026-11-05', '2026-11-06']);
@@ -62,13 +64,6 @@ describe('savings projection', () => {
 describe('a fill-up you forgot to log', () => {
   // ~27 mpg car, 11 gal fill-ups every ~300 mi
   const base = [e('2026-10-01', 84000, { gallons: 11 }), e('2026-10-08', 84300, { gallons: 11 }), e('2026-10-15', 84597, { gallons: 11 }), e('2026-10-22', 84900, { gallons: 11.2 })];
-  it('skips the stretch you marked as missing one', () => {
-    const log = [...base, e('2026-11-05', 85500, { gallons: 11, missedBefore: true })];
-    const r = fillupMpg(log)!;
-    expect(r.fillups).toBe(3);
-    expect(r.mpg).toBeCloseTo(27.1, 0);
-    expect(r.skipped).toEqual([{ from: '2026-10-22', to: '2026-11-05', miles: 600, mpg: 54.55, reason: 'missed' }]);
-  });
   it('leaves out a stretch far above your usual even if you didn’t say', () => {
     const log = [...base, e('2026-11-05', 85500, { gallons: 11 })];
     const r = fillupMpg(log)!;
@@ -80,5 +75,31 @@ describe('a fill-up you forgot to log', () => {
     expect(fillupMpg(log, 27)).toBeNull(); // 54.5 mpg can't be right for a 27 mpg car
     expect(drivingStats(log, '2026-10-16', new Set(), 120, 27)!.skipped).toHaveLength(1);
     expect(fillupMpg(log)!.mpg).toBe(54.55); // nothing to compare against yet
+  });
+});
+
+describe('dash mpg, drive by drive', () => {
+  it('weights each reading by the miles of that drive', () => {
+    const log = [e('2026-11-01', 1000), e('2026-11-02', 1060, { dashMpg: 30 }), e('2026-11-03', 1063, { dashMpg: 15 })];
+    // 60 mi at 30 and 3 mi at 15: about 29.3, not the plain average of 22.5
+    expect(dashMpg(log, '2026-11-04')!.mpg).toBe(29.29);
+  });
+  it('a reading after a trip you missed counts as a typical drive, not all the miles since', () => {
+    const log = [
+      e('2026-11-01', 1000),
+      e('2026-11-02', 1040, { dashMpg: 30 }),
+      e('2026-11-03', 1080, { dashMpg: 30 }),
+      // 300 miles since the last log, but the 20 mpg is only this drive
+      e('2026-11-06', 1380, { dashMpg: 20, missedTrip: true }),
+    ];
+    expect(dashMpg(log, '2026-11-07')!.mpg).toBe(26.67); // weighted 40, 40, 40, not 40, 40, 300
+    const s = drivingStats(log, '2026-11-07')!;
+    expect(s.milesPerDay).toBe(76); // the miles still all count: 380 over 5 days
+  });
+  it('a log without mpg still counts its miles', () => {
+    const log = [e('2026-11-01', 1000, { dashMpg: 28 }), e('2026-11-03', 1100), e('2026-11-04', 1150, { dashMpg: 26 })];
+    const s = drivingStats(log, '2026-11-05')!;
+    expect(s.milesPerDay).toBe(50);
+    expect(s.dashReadings).toBe(2);
   });
 });
