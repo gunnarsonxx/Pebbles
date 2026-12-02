@@ -19,7 +19,7 @@ interface CarPlugin {
   status(): Promise<CarStatus>;
   askPermissions(): Promise<CarStatus>;
   pairedDevices(): Promise<{ devices: PairedDevice[] }>;
-  configure(o: { enabled?: boolean; auto?: boolean; devices?: string[]; loggedDay?: string; note?: string }): Promise<void>;
+  configure(o: { enabled?: boolean; auto?: boolean; devices?: string[]; loggedDay?: string }): Promise<void>;
   openAutoAccess(): Promise<void>;
   test(): Promise<void>;
   takeAction(): Promise<{ action: string | null }>;
@@ -48,8 +48,8 @@ export function onCarAction(open: (action: string) => void): () => void {
   return () => off?.();
 }
 
-/** Keep the reminder quiet on days you've already logged, and mention a gas charge waiting to be logged. */
-export function syncCarDay(loggedDay: string | null, note: string): void {
+/** Keep the reminder quiet on days you've already logged. */
+export function syncCarDay(loggedDay: string | null): void {
   if (!carSupported) return;
-  void Native.configure({ loggedDay: loggedDay ?? '', note }).catch(() => {});
+  void Native.configure({ loggedDay: loggedDay ?? '' }).catch(() => {});
 }

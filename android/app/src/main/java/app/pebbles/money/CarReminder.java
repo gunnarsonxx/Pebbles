@@ -77,8 +77,7 @@ final class CarReminder {
         open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
         PendingIntent pi = PendingIntent.getActivity(ctx, NOTIFICATION_ID, open, flags);
-        String note = prefs(ctx).getString("note", "");
-        String text = note == null || note.isEmpty() ? "Tap to log your odometer before you drive." : note;
+        String text = "Tap to log your odometer before you drive.";
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(ctx, CHANNEL) : new Notification.Builder(ctx);
         b.setSmallIcon(R.drawable.ic_stat_car)
             .setContentTitle("In the car? Log your odometer")

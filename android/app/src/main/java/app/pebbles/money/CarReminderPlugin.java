@@ -160,7 +160,6 @@ public class CarReminderPlugin extends Plugin {
             e.putStringSet("devices", set);
         }
         if (call.hasOption("loggedDay")) e.putString("loggedDay", call.getString("loggedDay", ""));
-        if (call.hasOption("note")) e.putString("note", call.getString("note", ""));
         e.apply();
         call.resolve();
     }
