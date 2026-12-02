@@ -12,6 +12,8 @@ import { GroceriesScreen } from './screens/Groceries';
 import { SettingsScreen, SETTINGS_SECTIONS } from './screens/Settings';
 import { Onboarding } from './screens/Onboarding';
 import { Tour } from './Tour';
+import { onCarAction, syncCarDay } from '../platform/car';
+import { openCarLog } from './DrivingCard';
 import { onBack, pairEvents } from '../platform/native';
 import { useToast } from './components';
 import { platformKind } from '../platform';
@@ -105,6 +107,21 @@ export function App() {
       }),
     [tab, prevTab, subs.settings],
   );
+
+  // the car reminder: tapping it opens Groceries > Gas with the log open
+  useEffect(
+    () =>
+      onCarAction((act) => {
+        if (act !== 'log-car') return;
+        setSub('groceries', 'gas');
+        setTab('groceries');
+        openCarLog();
+      }),
+    [],
+  );
+  // the reminder stays quiet on days you've already logged
+  const loggedToday = data.drives.some((d) => d.date === data.today);
+  useEffect(() => syncCarDay(loggedToday ? data.today : null), [loggedToday, data.today]);
 
   const go: GoTo = (to, sub) => {
     const [t, s2] = to in ALIASES ? ALIASES[to as Alias] : [to as Tab, sub];

@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { Car, Gauge, Plus, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Bell, Car, Gauge, Plus, Trash2 } from 'lucide-react';
+import { carSupported } from '../platform/car';
+import { CarReminderSheet } from './sheets/CarReminderSheet';
 import { Field, NumberInput, Sheet, ToggleRow, useConfirm, useToast } from './components';
 import { fillupMpg, monthlyFuelCost, trustworthy } from '../core/driving';
 import { fmtShort, today, addDays } from '../core/dates';
@@ -11,10 +13,28 @@ import type { DriveEntry } from '../core/types';
 
 const mi = (n: number) => `${Math.round(n).toLocaleString()} mi`;
 
+// tapping the car reminder opens the log, even when this card wasn't on screen yet
+let wantLog = false;
+export function openCarLog() {
+  wantLog = true;
+  window.dispatchEvent(new Event('pebbles:log-car'));
+}
+
 /** Your car: odometer readings → how much you drive, your real mpg, and what gas costs a month. */
 export function DrivingCard({ data }: { data: AppData }) {
   const [logging, setLogging] = useState(false);
   const [history, setHistory] = useState(false);
+  const [reminder, setReminder] = useState(false);
+  useEffect(() => {
+    const open = () => {
+      if (!wantLog) return;
+      wantLog = false;
+      setLogging(true);
+    };
+    open();
+    window.addEventListener('pebbles:log-car', open);
+    return () => window.removeEventListener('pebbles:log-car', open);
+  }, []);
   const s = data.driving;
   // what you last paid: a fill-up you logged, a gas receipt or price you entered, else the Colorado average
   const price = data.drives.find((d) => d.perGallon)?.perGallon ?? data.gasPrices.find((g) => g.source !== 'google')?.perGallon ?? data.market?.gas?.price ?? null;
@@ -32,9 +52,16 @@ export function DrivingCard({ data }: { data: AppData }) {
           </div>
           <div className="small muted">Log the odometer when you get in the car; add gallons when you fill up.</div>
         </div>
-        <button className="btn primary small" onClick={() => setLogging(true)}>
-          <Gauge /> Log
-        </button>
+        <div className="row gap-s">
+          {carSupported && (
+            <button className="icon-btn" aria-label="Car reminder" title="Remind me in the car" onClick={() => setReminder(true)}>
+              <Bell size={18} />
+            </button>
+          )}
+          <button className="btn primary small" onClick={() => setLogging(true)}>
+            <Gauge /> Log
+          </button>
+        </div>
       </div>
 
       {!s || s.readings < 2 ? (
@@ -104,6 +131,7 @@ export function DrivingCard({ data }: { data: AppData }) {
       )}
       {history && <DriveHistory data={data} />}
       {logging && <DriveSheet data={data} onClose={() => setLogging(false)} />}
+      {reminder && <CarReminderSheet onClose={() => setReminder(false)} />}
     </div>
   );
 }
