@@ -270,7 +270,7 @@ export function computeData(version: number, today: ISODate): AppData {
     const d = addDays(today, -k);
     if (resolveDay(d, settings.pay, rates, workdays.get(d)).status === 'worked') workDates.add(d);
   }
-  const driving = drivingStats(drives, today, workDates);
+  const driving = drivingStats(drives, today, workDates, 120, settings.household.vehicleMpg ?? null);
   const essentials = estimateEssentials(
     settings,
     txns,
