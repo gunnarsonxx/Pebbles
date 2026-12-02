@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dashMpg, drivingStats, fillupMpg, monthlyFuelCost, trustworthy } from './driving';
+import { dashMpg, drivingStats, missedBefore, fillupMpg, monthlyFuelCost, trustworthy } from './driving';
 import { sellsGas, googleSellsGas } from './gas';
 import { projectSavings, monthlyRate } from './savingsAccount';
 import type { DriveEntry } from './types';
@@ -101,5 +101,23 @@ describe('dash mpg, drive by drive', () => {
     const s = drivingStats(log, '2026-11-05')!;
     expect(s.milesPerDay).toBe(50);
     expect(s.dashReadings).toBe(2);
+  });
+});
+
+describe('where a trip started', () => {
+  it('starting past your last log means trips went unlogged', () => {
+    const prev = e('2026-11-02', 1040);
+    expect(missedBefore(e('2026-11-04', 1100, { startOdometer: 1075 }), prev)).toBe(true); // 35 mi nobody logged
+    expect(missedBefore(e('2026-11-04', 1100, { startOdometer: 1040 }), prev)).toBe(false);
+    expect(missedBefore(e('2026-11-04', 1100, { startOdometer: 1040.6 }), prev)).toBe(false); // rounding
+  });
+  it('the trip’s own miles weight its dash mpg, even after missed trips', () => {
+    const log = [
+      e('2026-11-01', 1000),
+      e('2026-11-02', 1040, { dashMpg: 30 }), // 40 mi drive
+      e('2026-11-06', 1400, { dashMpg: 20, startOdometer: 1390 }), // a 10 mi drive after 350 unlogged miles
+    ];
+    expect(dashMpg(log, '2026-11-07')!.mpg).toBe(28); // (40*30 + 10*20) / 50
+    expect(drivingStats(log, '2026-11-07')!.milesPerDay).toBe(80); // every mile still counts: 400 over 5 days
   });
 });

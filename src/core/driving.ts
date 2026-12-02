@@ -105,6 +105,11 @@ export function mpgStretches(entries: DriveEntry[], usualMpg: number | null = nu
  * A reading's drive is the miles since your previous log; when you missed logging a trip before it, those miles
  * include trips the reading doesn't cover, so it counts as a typical drive instead.
  */
+/** Trips went unlogged before this one: you said so, or it started past where your last log ended. */
+export function missedBefore(e: DriveEntry, prev: DriveEntry | null): boolean {
+  return !!e.missedTrip || (prev != null && e.startOdometer != null && e.startOdometer > prev.odometer + 1);
+}
+
 export function dashMpg(entries: DriveEntry[], today: ISODate, windowDays = 120): { mpg: number; readings: number } | null {
   const sorted = [...entries].sort((a, b) => a.odometer - b.odometer || a.at - b.at);
   const rows: { mpg: number; miles: number | null }[] = [];
@@ -112,7 +117,9 @@ export function dashMpg(entries: DriveEntry[], today: ISODate, windowDays = 120)
     if (!e.dashMpg || e.dashMpg <= 5 || e.dashMpg >= 80 || diffDays(today, e.date) > windowDays) return;
     const prev = i > 0 ? sorted[i - 1] : null;
     const m = prev ? e.odometer - prev.odometer : null;
-    rows.push({ mpg: e.dashMpg, miles: !e.missedTrip && m != null && m > 0 && m < 1000 ? m : null });
+    // the trip's own miles when you gave where it started; else the miles since your last log (unless trips were missed)
+    const trip = e.startOdometer != null && e.odometer > e.startOdometer ? e.odometer - e.startOdometer : null;
+    rows.push({ mpg: e.dashMpg, miles: trip != null && trip < 1000 ? trip : !missedBefore(e, prev) && m != null && m > 0 && m < 1000 ? m : null });
   });
   if (!rows.length) return null;
   const known = rows
