@@ -8,6 +8,16 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: 4,
+    date: '2026-12-02',
+    title: 'Missed a trip? No problem',
+    items: [
+      'Gas log: “I Missed Logging a Trip Before This” keeps every mile and counts your dash mpg as just that drive. It replaces the missed fill-up switch.',
+      'Add where a trip started and Pebbles spots trips you didn’t log on its own, and knows that trip’s exact miles.',
+      'MPG now comes from your dash readings, each weighted by how far that drive went. Fill-ups show next to it as a check.',
+    ],
+  },
+  {
     id: 3,
     date: '2026-12-02',
     title: 'Cookbooks, gas and a car reminder',
