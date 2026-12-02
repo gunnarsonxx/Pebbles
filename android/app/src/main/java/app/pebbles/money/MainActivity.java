@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(PebblesUpdatePlugin.class);
+        registerPlugin(CarReminderPlugin.class);
         super.onCreate(savedInstanceState);
         // An app, not a web page: no pinch zoom and no overscroll glow.
         if (getBridge() != null && getBridge().getWebView() != null) {

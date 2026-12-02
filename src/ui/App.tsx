@@ -12,6 +12,9 @@ import { GroceriesScreen } from './screens/Groceries';
 import { SettingsScreen, SETTINGS_SECTIONS } from './screens/Settings';
 import { Onboarding } from './screens/Onboarding';
 import { Tour } from './Tour';
+import { onCarAction, syncCarDay } from '../platform/car';
+import { openCarLog } from './DrivingCard';
+import { usd } from '../core/money';
 import { onBack, pairEvents } from '../platform/native';
 import { useToast } from './components';
 import { platformKind } from '../platform';
@@ -105,6 +108,24 @@ export function App() {
       }),
     [tab, prevTab, subs.settings],
   );
+
+  // the car reminder: tapping it opens Groceries > Gas with the log open
+  useEffect(
+    () =>
+      onCarAction((act) => {
+        if (act !== 'log-car') return;
+        setSub('groceries', 'gas');
+        setTab('groceries');
+        openCarLog();
+      }),
+    [],
+  );
+  // quiet on days you've already logged; mention a gas charge that isn't a logged fill-up yet
+  const loggedToday = data.drives.some((d) => d.date === data.today);
+  const linkedFills = new Set(data.drives.map((d) => d.txnId).filter(Boolean));
+  const gasToday = data.txns.find((t) => t.amount < 0 && t.category === 'gas' && t.date === data.today && !linkedFills.has(t.id));
+  const carNote = gasToday ? `There’s a ${usd(Math.abs(gasToday.amount))} gas charge today. Log the fill-up too?` : '';
+  useEffect(() => syncCarDay(loggedToday ? data.today : null, carNote), [loggedToday, data.today, carNote]);
 
   const go: GoTo = (to, sub) => {
     const [t, s2] = to in ALIASES ? ALIASES[to as Alias] : [to as Tab, sub];
