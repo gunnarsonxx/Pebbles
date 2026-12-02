@@ -88,6 +88,10 @@ export interface SteadyPlan {
   average: number; // the bills' true average per check over the year
   lowest: number; // the lowest the account gets over the next 12 months, putting in perCheck each payday (at least the cushion)
   lowestDate: ISODate | null;
+  cushion: number; // what Pebbles keeps in the account from the first deposit on
+  firstPayday: ISODate | null;
+  lowestAfter: number | null; // the lowest from the first deposit on (before it, only what's in the account now)
+  lowestAfterDate: ISODate | null;
   shortNow: number; // due before the first payday and not covered: has to be moved now
   horizon: ISODate;
   checks: number;
@@ -144,6 +148,8 @@ export function steadyBillsPlan(opts: { balance: number; bills: Bill[]; txns: Tr
   let bal = start;
   let lowest = start;
   let lowestDate: ISODate | null = null;
+  let lowestAfter: number | null = null;
+  let lowestAfterDate: ISODate | null = null;
   let pi = 0;
   for (const e of events) {
     while (pi < inYear.length && inYear[pi] <= e.date) {
@@ -155,12 +161,20 @@ export function steadyBillsPlan(opts: { balance: number; bills: Bill[]; txns: Tr
       lowest = bal;
       lowestDate = e.date;
     }
+    if (pi > 0 && (lowestAfter == null || bal < lowestAfter)) {
+      lowestAfter = bal;
+      lowestAfterDate = e.date;
+    }
   }
   return {
     perCheck,
     average: Math.round(average * 100) / 100,
     lowest: Math.round(lowest * 100) / 100,
     lowestDate,
+    cushion,
+    firstPayday: inYear[0] ?? null,
+    lowestAfter: lowestAfter != null ? Math.round(lowestAfter * 100) / 100 : null,
+    lowestAfterDate,
     shortNow: Math.round(Math.max(0, shortNow) * 100) / 100,
     horizon,
     checks: inYear.length,

@@ -1,3 +1,4 @@
+import type { SteadyPlan } from '../core/coverage';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Check,
@@ -396,6 +397,19 @@ export function GuidelinesCard({ data }: { data: AppData }) {
 }
 
 /** Before payday: is what's in checking enough for the bills still due, plus groceries and gas? */
+/** Only claim the cushion when the numbers show it. */
+function cushionNote(st: SteadyPlan): string {
+  const c = usd(st.cushion, true);
+  if (st.lowest >= st.cushion - 0.005) return `, so there’s always at least a ${c} cushion.`;
+  const early = st.lowestDate && st.firstPayday && st.lowestDate < st.firstPayday;
+  if (early && st.lowestAfter != null) {
+    return st.lowestAfter >= st.cushion - 0.005
+      ? `, before ${fmtShort(st.firstPayday!)}’s check lands; that’s just what’s in the account now. From that check on it never drops below ${usd(st.lowestAfter)}, so there’s at least a ${c} cushion.`
+      : `, before ${fmtShort(st.firstPayday!)}’s check lands; that’s just what’s in the account now. From that check on, the lowest is ${usd(st.lowestAfter)}${st.lowestAfterDate ? ` on ${fmtShort(st.lowestAfterDate)}` : ''}, under the ${c} cushion Pebbles aims for.`;
+  }
+  return `. That’s under the ${c} cushion Pebbles aims for.`;
+}
+
 export function CoverageCard({ data, compact }: { data: AppData; compact?: boolean }) {
   const [open, setOpen] = useState(!compact);
   const c = data.coverage;
@@ -522,7 +536,8 @@ export function CoverageCard({ data, compact }: { data: AppData; compact?: boole
           <p style={{ margin: 0 }}>
             Pebbles played out the next 12 months ({st.checks} paychecks): with {usd(st.perCheck, true)} going in every payday, every bill is paid in full on its due date. The lowest the account gets
             is <strong>{usd(st.lowest)}</strong>
-            {st.lowestDate ? ` on ${fmtShort(st.lowestDate)}` : ''}, so there’s always at least a $50 cushion.
+            {st.lowestDate ? ` on ${fmtShort(st.lowestDate)}` : ''}
+            {cushionNote(st)}
           </p>
         </div>
       )}
