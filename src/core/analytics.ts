@@ -178,8 +178,19 @@ export function detectRecurring(txns: Transaction[], bills: Bill[] = [], asOf?: 
 }
 
 /** Does a transaction look like a payment of this bill? */
-export function matchesBill(t: Transaction, b: Bill): boolean {
+const PAY_APPS = /VENMO|ZELLE|CASH ?APP|SQUARE CASH|PAYPAL|APPLE CASH/i;
+
+/**
+ * Is this payment that bill? Its name (or what it shows up as) in the description; or, when you know what it should
+ * cost, about that amount in the bill's category; or, for rent you send your roommate, about that amount by Venmo,
+ * Zelle, Cash App or PayPal ("Venmo $876" is your $875.95 rent).
+ */
+export function matchesBill(t: Transaction, b: Bill, expected?: number): boolean {
   if (t.amount >= 0) return false;
   const pat = (b.matchPattern || b.name).toUpperCase();
-  return pat.length >= 3 && t.description.toUpperCase().includes(pat);
+  if (pat.length >= 3 && t.description.toUpperCase().includes(pat)) return true;
+  if (expected == null || expected <= 0) return false;
+  const close = Math.abs(Math.abs(t.amount) - expected) <= Math.max(2, expected * 0.02);
+  if (!close) return false;
+  return t.category === b.category || (!!b.toRoommate && PAY_APPS.test(t.description));
 }

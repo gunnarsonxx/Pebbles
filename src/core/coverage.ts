@@ -111,7 +111,7 @@ export function steadyBillsPlan(opts: { balance: number; bills: Bill[]; txns: Tr
   const events: { date: ISODate; amount: number }[] = [];
   for (const b of bills.filter((x) => x.active)) {
     for (const d of billDueDates(b, today, horizon)) {
-      const paid = d <= addDays(today, 10) && txns.some((t) => t.date >= addDays(d, -10) && t.date <= today && matchesBill(t, b));
+      const paid = d <= addDays(today, 10) && txns.some((t) => t.date >= addDays(d, -10) && t.date <= today && matchesBill(t, b, cashAmount(b, bills)));
       if (!paid) events.push({ date: d, amount: cashAmount(b, bills) });
     }
   }
@@ -188,7 +188,7 @@ export function coverage(opts: {
     for (const b of bills.filter((x) => x.active)) {
       for (const d of billDueDates(b, today, followingPayday)) {
         // paid already? a matching payment in the 10 days before it's due, up to today
-        const paid = txns.some((t) => t.date >= addDays(d, -10) && t.date <= today && matchesBill(t, b));
+        const paid = txns.some((t) => t.date >= addDays(d, -10) && t.date <= today && matchesBill(t, b, cashAmount(b, bills)));
         due.push({ bill: b, date: d, amount: cashAmount(b, bills), paid, beforePayday: d < nextPayday });
       }
     }
@@ -271,7 +271,7 @@ export function billsLedger(opts: {
   const events: { name: string; date: ISODate; amount: number }[] = [];
   for (const b of bills.filter((x) => x.active)) {
     for (const d of billDueDates(b, today, end)) {
-      const paid = d <= addDays(today, 10) && txns.some((t) => t.date >= addDays(d, -10) && t.date <= today && matchesBill(t, b));
+      const paid = d <= addDays(today, 10) && txns.some((t) => t.date >= addDays(d, -10) && t.date <= today && matchesBill(t, b, cashAmount(b, bills)));
       if (!paid) events.push({ name: b.name, date: d, amount: cashAmount(b, bills) });
     }
   }
