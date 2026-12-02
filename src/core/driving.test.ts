@@ -19,7 +19,7 @@ describe('driving log', () => {
     const s = drivingStats(log, '2026-11-20')!;
     expect(s.milesPerDay).toBe(32.6); // 652 mi over 20 days
     expect(s.milesPerMonth).toBe(991);
-    expect(fillupMpg(log)).toEqual({ mpg: 29.24, fillups: 2 }); // 652 mi ÷ 22.3 gal
+    expect(fillupMpg(log)).toMatchObject({ mpg: 29.24, fillups: 2, skipped: [] }); // 652 mi ÷ 22.3 gal
     expect(s.mpgFrom).toBe('fillups');
     expect(trustworthy(s)).toBe(true);
     expect(monthlyFuelCost(s.milesPerMonth, s.mpg!, 2.99)).toBe(101.34);
@@ -56,5 +56,29 @@ describe('savings projection', () => {
     const p = projectSavings(2450, 3.65, 628.33, 12);
     expect(monthlyRate(3.65)).toBeCloseTo(0.002994, 5);
     expect(p[12].balance).toBeCloseTo(2450 + 628.33 * 12 + p[12].interestTotal, 1);
+  });
+});
+
+describe('a fill-up you forgot to log', () => {
+  // ~27 mpg car, 11 gal fill-ups every ~300 mi
+  const base = [e('2026-10-01', 84000, { gallons: 11 }), e('2026-10-08', 84300, { gallons: 11 }), e('2026-10-15', 84597, { gallons: 11 }), e('2026-10-22', 84900, { gallons: 11.2 })];
+  it('skips the stretch you marked as missing one', () => {
+    const log = [...base, e('2026-11-05', 85500, { gallons: 11, missedBefore: true })];
+    const r = fillupMpg(log)!;
+    expect(r.fillups).toBe(3);
+    expect(r.mpg).toBeCloseTo(27.1, 0);
+    expect(r.skipped).toEqual([{ from: '2026-10-22', to: '2026-11-05', miles: 600, mpg: 54.55, reason: 'missed' }]);
+  });
+  it('leaves out a stretch far above your usual even if you didn’t say', () => {
+    const log = [...base, e('2026-11-05', 85500, { gallons: 11 })];
+    const r = fillupMpg(log)!;
+    expect(r.mpg).toBeCloseTo(27.1, 0);
+    expect(r.skipped[0]).toMatchObject({ reason: 'too-high', mpg: 54.55 });
+  });
+  it('with only a couple of fill-ups, checks against your dash or Settings number', () => {
+    const log = [e('2026-10-01', 84000, { gallons: 11 }), e('2026-10-15', 84600, { gallons: 11 })];
+    expect(fillupMpg(log, 27)).toBeNull(); // 54.5 mpg can't be right for a 27 mpg car
+    expect(drivingStats(log, '2026-10-16', new Set(), 120, 27)!.skipped).toHaveLength(1);
+    expect(fillupMpg(log)!.mpg).toBe(54.55); // nothing to compare against yet
   });
 });
