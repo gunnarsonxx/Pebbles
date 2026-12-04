@@ -57,7 +57,7 @@ export function whereToCut(txns: Transaction[], bills: Bill[], today: ISODate, d
 
   // subscriptions you could pause or cancel
   for (const b of bills) {
-    if (!b.active || b.category !== 'subscriptions') continue;
+    if (!b.active || b.category !== 'subscriptions' || b.installments) continue;
     const monthly =
       b.frequency === 'yearly'
         ? b.amount / 12

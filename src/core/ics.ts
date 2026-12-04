@@ -1,7 +1,7 @@
 // Bills and paydays as a calendar file (.ics) any phone calendar can import, including
 // Samsung Calendar. Each bill is one repeating event with a reminder the day before.
 import { addDays } from './dates';
-import { billDueDates, yourAmount } from './budget';
+import { billDueDates, yourAmount, installmentDates } from './budget';
 import type { Bill, ISODate } from './types';
 
 const fold = (line: string) => {
@@ -47,6 +47,9 @@ export function billsCalendar(bills: Bill[], today: ISODate, firstPayday?: ISODa
     .replace(/\.\d+Z$/, 'Z');
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Pebbles//Bills//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Pebbles bills'];
   for (const b of bills.filter((x) => x.active)) {
+    // a temporary bill (Pay in 4) repeats only for the payments it has left
+    const left = b.installments ? installmentDates(b).filter((d) => d >= today).length : null;
+    if (left === 0) continue;
     const start = firstDue(b, today);
     const amt = yourAmount(b);
     lines.push(
@@ -55,7 +58,7 @@ export function billsCalendar(bills: Bill[], today: ISODate, firstPayday?: ISODa
       `DTSTAMP:${stamp}`,
       `DTSTART;VALUE=DATE:${day(start)}`,
       `DTEND;VALUE=DATE:${day(addDays(start, 1))}`,
-      rrule(b),
+      left != null ? `${rrule(b)};COUNT=${left}` : rrule(b),
       fold(`SUMMARY:${esc(`${b.name} ${money(b.amount)}${amt !== b.amount ? ` (your share ${money(amt)})` : ''}${b.autopay ? ' · autopay' : ''}`)}`),
       fold(`DESCRIPTION:${esc('From Pebbles. Change bills in Pebbles, then add the calendar again.')}`),
       'TRANSP:TRANSPARENT',

@@ -3,10 +3,10 @@ import { COMMUNITY } from '../../core/edition';
 import { CalendarPlus, ChevronLeft, ChevronRight, Plus, Search, Users, X } from 'lucide-react';
 import type { AppData, LookAheadCheck, LookAheadPlan } from '../../data/useData';
 import { CategoryIcon, Field, NumberInput, Segmented, Sheet, TextInput, ToggleRow, useToast } from '../components';
-import { billDueDates, billsDueBetween, monthlyBillsTotal, monthlyEquivalent, roommateTransfer, yourAmount } from '../../core/budget';
+import { billDueDates, billsDueBetween, installmentsLeft, monthlyBillsTotal, monthlyEquivalent, roommateTransfer, yourAmount } from '../../core/budget';
 import { detectRecurring, type RecurringCandidate } from '../../core/analytics';
 import { CATEGORIES, categoryOf } from '../../core/categories';
-import { addDays, addMonths, dayOfWeek, dowName, fmtDay, fmtMonth, fmtShort, makeDate, daysInMonth, relativeDays } from '../../core/dates';
+import { addDays, addMonths, dayOfWeek, dowName, fmtDay, fmtMonth, fmtShort, makeDate, daysInMonth, relativeDays, today as todayISO } from '../../core/dates';
 import { usd } from '../../core/money';
 import { billsCalendar } from '../../core/ics';
 import { cashAmount } from '../../core/coverage';
@@ -26,7 +26,9 @@ export function BillsView({ data }: { data: AppData }) {
   const [picked, setPicked] = useState<string | null>(null);
   const dismissed = useMemo(() => new Set([...data.dismissed].filter((d) => d.startsWith('bill:')).map((d) => d.slice(5))), [data.dismissed]);
   const found = detectRecurring(data.txns, data.bills, data.today, { thorough, dismissed });
-  const bills = [...data.bills].sort((a, b) => Number(b.active) - Number(a.active) || a.dueDay - b.dueDay);
+  const done = (b: Bill) => !!b.installments && installmentsLeft(b, data.today).left === 0;
+  const bills = [...data.bills].sort((a, b) => Number(b.active && !done(b)) - Number(a.active && !done(a)) || a.dueDay - b.dueDay);
+  const tempLeft = data.bills.filter((b) => b.active && b.installments).reduce((t, b) => t + installmentsLeft(b, data.today).left * cashAmount(b, data.bills), 0);
   const monthly = monthlyBillsTotal(data.bills);
   const rm = roommateTransfer(data.bills);
 
@@ -179,6 +181,7 @@ export function BillsView({ data }: { data: AppData }) {
             <div className="eyebrow">Your Bills</div>
             <div className="small muted">
               {usd(monthly)} a month · about {usd((monthly * 12) / 26)} per paycheck
+              {tempLeft > 0 ? ` · plus ${usd(tempLeft)} left on temporary bills` : ''}
             </div>
           </div>
           <button className="btn small" onClick={() => setEditing(newBill())}>
@@ -188,7 +191,7 @@ export function BillsView({ data }: { data: AppData }) {
         {bills.length ? (
           <div className="list">
             {bills.map((b) => (
-              <button key={b.id} className="list-item" onClick={() => setEditing(b)} style={!b.active ? { opacity: 0.5 } : undefined}>
+              <button key={b.id} className="list-item" onClick={() => setEditing(b)} style={!b.active || done(b) ? { opacity: 0.5 } : undefined}>
                 <CategoryIcon id={b.category} size={34} />
                 <div className="grow">
                   <div className="strong ellipsis">{b.name}</div>
@@ -257,6 +260,12 @@ export function BillsView({ data }: { data: AppData }) {
 }
 
 export function freqLabel(b: Bill): string {
+  if (b.installments) {
+    const t = installmentsLeft(b, todayISO());
+    const how = b.frequency === 'weekly' ? 'weekly' : b.frequency === 'biweekly' ? 'every 2 weeks' : 'monthly';
+    if (!t.left) return `Paid off${t.last ? ` ${fmtShort(t.last)}` : ''} · ${t.count} payments`;
+    return `Temporary · ${t.left} of ${t.count} left, ${how} · next ${fmtShort(t.next!)}, last ${fmtShort(t.last!)}`;
+  }
   const th = (n: number) => `${n}${n % 10 === 1 && n !== 11 ? 'st' : n % 10 === 2 && n !== 12 ? 'nd' : n % 10 === 3 && n !== 13 ? 'rd' : 'th'}`;
   switch (b.frequency) {
     case 'monthly':
@@ -285,6 +294,11 @@ export function billFromTransaction(t: Transaction): Bill {
     matchPattern: name.toUpperCase().split(' ').slice(0, 2).join(' '),
     toRoommate: t.category === 'p2p' ? true : undefined,
   });
+}
+
+/** A temporary bill's plan, with the dates the rest of Pebbles reads kept in step with it. */
+function withPlan(b: Bill, plan: { first: ISODate; count: number }): Bill {
+  return { ...b, installments: plan, anchorDate: plan.first, dueDay: Number(plan.first.slice(8, 10)), dueMonth: null };
 }
 
 export function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }) {
@@ -328,42 +342,97 @@ export function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
         <Field label="Name">
           <TextInput value={b.name} onChange={(v) => setB({ ...b, name: v })} placeholder={COMMUNITY ? 'Rent, electric, phone…' : 'Rent, Colorado Springs Utilities, phone…'} autoFocus={!bill.name} />
         </Field>
-        <div className="form-grid two">
-          <Field label="Amount" hint={split ? 'The full bill' : undefined}>
-            <NumberInput value={b.amount} onChange={(v) => setB({ ...b, amount: v ?? 0 })} prefix="$" />
-          </Field>
-          <Field label="How Often">
-            <select className="input" value={b.frequency} onChange={(e) => setB({ ...b, frequency: e.target.value as BillFrequency })}>
-              <option value="monthly">Every Month</option>
-              <option value="quarterly">Every 3 Months</option>
-              <option value="semiannual">Every 6 Months</option>
-              <option value="yearly">Every Year</option>
-              <option value="biweekly">Every 2 Weeks</option>
-              <option value="weekly">Every Week</option>
-            </select>
-          </Field>
-          {(b.frequency === 'monthly' || b.frequency === 'quarterly' || b.frequency === 'semiannual' || b.frequency === 'yearly') && (
-            <Field label="Due Day of the Month">
-              <NumberInput value={b.dueDay} onChange={(v) => setB({ ...b, dueDay: Math.min(31, Math.max(1, Math.round(v ?? 1))) })} />
+        <Segmented
+          value={b.installments ? 'temp' : 'ongoing'}
+          options={[
+            { value: 'ongoing', label: 'Ongoing' },
+            { value: 'temp', label: 'Temporary' },
+          ]}
+          onChange={(v) =>
+            setB(
+              v === 'temp'
+                ? withPlan(
+                    { ...b, frequency: 'biweekly', autopay: true, category: isNew && b.category === 'utilities' ? 'loans' : b.category },
+                    { first: bill.installments?.first ?? todayISO(), count: bill.installments?.count ?? 4 },
+                  )
+                : { ...b, installments: null, frequency: b.frequency === 'biweekly' || b.frequency === 'weekly' ? 'monthly' : b.frequency },
+            )
+          }
+        />
+        {b.installments ? (
+          <>
+            <p className="tiny muted" style={{ margin: '-6px 0 0' }}>
+              Pay in 4 (Afterpay, Klarna, Affirm, PayPal) or any payment plan: a set number of payments, then it’s done. Already made some? Put the first payment’s real date and Pebbles skips the ones
+              that are past.
+            </p>
+            <div className="form-grid two">
+              <Field label="Each Payment">
+                <NumberInput value={b.amount} onChange={(v) => setB({ ...b, amount: v ?? 0 })} prefix="$" />
+              </Field>
+              <Field label="Number of Payments">
+                <NumberInput value={b.installments.count} onChange={(v) => setB(withPlan(b, { ...b.installments!, count: Math.min(120, Math.max(1, Math.round(v ?? 4))) }))} />
+              </Field>
+              <Field label="First Payment">
+                <input className="input" type="date" value={b.installments.first} onChange={(e) => e.target.value && setB(withPlan(b, { ...b.installments!, first: e.target.value }))} />
+              </Field>
+              <Field label="How Often">
+                <select className="input" value={b.frequency} onChange={(e) => setB(withPlan({ ...b, frequency: e.target.value as BillFrequency }, b.installments!))}>
+                  <option value="biweekly">Every 2 Weeks</option>
+                  <option value="weekly">Every Week</option>
+                  <option value="monthly">Every Month</option>
+                </select>
+              </Field>
+            </div>
+            {(() => {
+              const t = installmentsLeft(b, todayISO());
+              return (
+                <div className="small ink2">
+                  {usd(b.amount * t.count)} in all.{' '}
+                  {t.left
+                    ? `${t.left} payment${t.left === 1 ? '' : 's'} left (${usd(b.amount * t.left)}), the last on ${fmtShort(t.last!)}. After that it drops off your bills.`
+                    : 'All paid: it no longer counts.'}
+                </div>
+              );
+            })()}
+          </>
+        ) : (
+          <div className="form-grid two">
+            <Field label="Amount" hint={split ? 'The full bill' : undefined}>
+              <NumberInput value={b.amount} onChange={(v) => setB({ ...b, amount: v ?? 0 })} prefix="$" />
             </Field>
-          )}
-          {(b.frequency === 'yearly' || b.frequency === 'quarterly' || b.frequency === 'semiannual') && (
-            <Field label={b.frequency === 'yearly' ? 'Month' : 'A Month It’s Due'} hint={b.frequency === 'semiannual' ? 'Like car insurance: pick either month it renews' : undefined}>
-              <select className="input" value={b.dueMonth ?? 1} onChange={(e) => setB({ ...b, dueMonth: Number(e.target.value) })}>
-                {['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].map((mm, i) => (
-                  <option key={mm} value={i + 1}>
-                    {mm}
-                  </option>
-                ))}
+            <Field label="How Often">
+              <select className="input" value={b.frequency} onChange={(e) => setB({ ...b, frequency: e.target.value as BillFrequency })}>
+                <option value="monthly">Every Month</option>
+                <option value="quarterly">Every 3 Months</option>
+                <option value="semiannual">Every 6 Months</option>
+                <option value="yearly">Every Year</option>
+                <option value="biweekly">Every 2 Weeks</option>
+                <option value="weekly">Every Week</option>
               </select>
             </Field>
-          )}
-          {(b.frequency === 'weekly' || b.frequency === 'biweekly') && (
-            <Field label="A Recent Due Date">
-              <input className="input" type="date" value={b.anchorDate ?? ''} onChange={(e) => setB({ ...b, anchorDate: e.target.value || null })} />
-            </Field>
-          )}
-        </div>
+            {(b.frequency === 'monthly' || b.frequency === 'quarterly' || b.frequency === 'semiannual' || b.frequency === 'yearly') && (
+              <Field label="Due Day of the Month">
+                <NumberInput value={b.dueDay} onChange={(v) => setB({ ...b, dueDay: Math.min(31, Math.max(1, Math.round(v ?? 1))) })} />
+              </Field>
+            )}
+            {(b.frequency === 'yearly' || b.frequency === 'quarterly' || b.frequency === 'semiannual') && (
+              <Field label={b.frequency === 'yearly' ? 'Month' : 'A Month It’s Due'} hint={b.frequency === 'semiannual' ? 'Like car insurance: pick either month it renews' : undefined}>
+                <select className="input" value={b.dueMonth ?? 1} onChange={(e) => setB({ ...b, dueMonth: Number(e.target.value) })}>
+                  {['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'].map((mm, i) => (
+                    <option key={mm} value={i + 1}>
+                      {mm}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {(b.frequency === 'weekly' || b.frequency === 'biweekly') && (
+              <Field label="A Recent Due Date">
+                <input className="input" type="date" value={b.anchorDate ?? ''} onChange={(e) => setB({ ...b, anchorDate: e.target.value || null })} />
+              </Field>
+            )}
+          </div>
+        )}
         <Field label="Category">
           <div className="row wrap" style={{ gap: 6 }}>
             {billCats.map((c) => (

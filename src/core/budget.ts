@@ -53,7 +53,31 @@ export function roommateTransfer(bills: Bill[]): { send: number; rent: number; c
 }
 
 /** All due dates for a bill in [from, to). */
+/** Every payment of a temporary bill (Pay in 4: four, two weeks apart), first to last. */
+export function installmentDates(b: Bill): ISODate[] {
+  const plan = b.installments;
+  if (!plan || plan.count < 1) return [];
+  const out: ISODate[] = [];
+  const f = parts(plan.first);
+  for (let k = 0; k < Math.min(plan.count, 120); k++) {
+    if (b.frequency === 'weekly' || b.frequency === 'biweekly') out.push(addDays(plan.first, k * (b.frequency === 'weekly' ? 7 : 14)));
+    else {
+      const total = f.y * 12 + (f.m - 1) + k;
+      out.push(makeDate(Math.floor(total / 12), (total % 12) + 1, f.d));
+    }
+  }
+  return out;
+}
+
+/** A temporary bill's payments still to come (today's counts as still to come), and its last date. */
+export function installmentsLeft(b: Bill, today: ISODate): { left: number; count: number; last: ISODate | null; next: ISODate | null } {
+  const all = installmentDates(b);
+  const rest = all.filter((d) => d >= today);
+  return { left: rest.length, count: all.length, last: all[all.length - 1] ?? null, next: rest[0] ?? null };
+}
+
 export function billDueDates(b: Bill, from: ISODate, to: ISODate): ISODate[] {
+  if (b.installments) return installmentDates(b).filter((d) => d >= from && d < to);
   const out: ISODate[] = [];
   if (b.frequency === 'weekly' || b.frequency === 'biweekly') {
     const step = b.frequency === 'weekly' ? 7 : 14;
@@ -91,8 +115,9 @@ export function billsDueBetween(bills: Bill[], from: ISODate, to: ISODate): Bill
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
+/** Your ongoing bills a month. Temporary ones (Pay in 4) end soon, so they're left out of this; they're still paid on their dates. */
 export function monthlyBillsTotal(bills: Bill[]): number {
-  return round2(bills.filter((b) => b.active).reduce((s, b) => s + monthlyEquivalent(b), 0));
+  return round2(bills.filter((b) => b.active && !b.installments).reduce((s, b) => s + monthlyEquivalent(b), 0));
 }
 
 // ---------------- essentials ----------------

@@ -499,6 +499,7 @@ export interface Bill {
   fromRent?: boolean; // the roommate's share comes out of what you send them for rent
   toRoommate?: boolean; // you pay this to your roommate (e.g. rent by Venmo)
   amountReminder?: import('./billPrompt').AmountReminder | null; // ask for the new amount each month (utilities)
+  installments?: { first: ISODate; count: number } | null; // temporary (Pay in 4, a payment plan): this many payments from `first`, then it's done
 }
 
 export type GemName =
