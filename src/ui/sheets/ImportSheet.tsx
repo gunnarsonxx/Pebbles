@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { COMMUNITY } from '../../core/edition';
 import { FileText, Upload, X, ArrowLeftRight } from 'lucide-react';
 import { Field, Segmented, Sheet, TextInput, useToast, CategoryIcon } from '../components';
 import { applyCsvMapping, detectFormat, parseCsv, parseOfx, parsePdfLines, type CsvMapping, type ParsedTxn, type ParseResult } from '../../core/statements';
@@ -58,11 +59,11 @@ export function ImportSheet({ data, onClose }: { data: AppData; onClose: () => v
     }
     setFiles((cur) => [...cur, ...out]);
     if (hints.savings) {
-      const marcus = data.accounts.find((a) => /marcus/i.test(a.name));
+      const marcus = data.goalsAccount ?? data.accounts.find((a) => /marcus/i.test(a.name));
       if (marcus) setAccountId(marcus.id);
       else {
         setAccountId('new');
-        setNewName('Marcus Online Savings');
+        setNewName(COMMUNITY ? 'Online Savings' : 'Marcus Online Savings');
         setNewType('savings');
       }
     } else if (!data.accounts.length) setAccountId('new');

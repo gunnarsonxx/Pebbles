@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { COMMUNITY } from '../../core/edition';
 import { ChevronDown, Pencil } from 'lucide-react';
 import type { AppData } from '../../data/useData';
 import { Field, NumberInput, Progress, Sheet } from '../components';
@@ -216,7 +217,7 @@ function NumbersSheet({ f, lifestyle, onClose }: { f: FireSettings; lifestyle: n
             <NumberInput value={v.retireAge} onChange={(x) => up({ retireAge: Math.round(x ?? 60) })} />
           </Field>
         </div>
-        <Field label="Invested Today" hint="401(k), IRA and brokerage combined. Not your Marcus savings.">
+        <Field label="Invested Today" hint={`401(k), IRA and brokerage combined. Not your ${COMMUNITY ? 'savings account' : 'Marcus savings'}.`}>
           <NumberInput value={v.invested} onChange={(x) => up({ invested: x ?? 0 })} prefix="$" />
         </Field>
         <div className="form-grid two">

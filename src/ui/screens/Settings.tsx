@@ -49,6 +49,7 @@ import { ACCENTS, PALETTES } from '../themes';
 import { ChecksCard } from '../ChecksCard';
 import { BankSettings, GasStationSettings, GroceryPriceSettings, RecipeSettings, SetupGuide } from './ConnectionsSettings';
 import { AccountPicks } from '../AutopilotCards';
+import { SavingsPick } from '../SavingsPick';
 import { COMMUNITY, PRICE_STORE_SHORT } from '../../core/edition';
 
 export const SETTINGS_SECTIONS: { id: string; title: string; hint: string; icon: typeof Wallet }[] = [
@@ -105,6 +106,12 @@ export function SettingsScreen({ data, section, open }: { data: AppData; section
               Which account pays your bills, which one you spend from, and where PayPal pulls money from. Pebbles uses these for the payday plan and the numbers on Home.
             </p>
             <AccountPicks data={data} inSettings />
+          </Section>
+          <Section title="Your Savings Account">
+            <p className="small ink2" style={{ marginTop: 0 }}>
+              Where your savings goals live, at any bank. Pebbles keeps your goals equal to its balance and adds its interest to them.
+            </p>
+            <SavingsPick data={data} />
           </Section>
           <HouseholdSection s={s} set={set} />
         </>

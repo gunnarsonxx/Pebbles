@@ -20,8 +20,8 @@ export function BankSettings({ s, set }: { s: Settings; set: SetFn }) {
       </div>
       <div className="col gap-l">
         <p className="small ink2">
-          Pebbles connects to your banks (checking, cards, and a savings account like Marcus) through Plaid, the same service many banking apps use. Plaid’s Trial plan is free for up to 10 bank
-          logins. One-time setup:
+          Pebbles connects to your banks (checking, cards, and a savings account like {COMMUNITY ? 'Ally or SoFi' : 'Marcus'}) through Plaid, the same service many banking apps use. Plaid’s Trial plan
+          is free for up to 10 bank logins. One-time setup:
         </p>
         <ol className="small ink2" style={{ margin: 0, paddingLeft: 18 }}>
           <li>
@@ -162,8 +162,8 @@ export function GasStationSettings({ s, set }: { s: Settings; set: SetFn }) {
       </div>
       <div className="col gap-l">
         <p className="small ink2" style={{ margin: 0 }}>
-          Without this, Pebbles finds stations on OpenStreetMap (free) and prices them from your fill-ups and the prices you tap in. With a Google Maps key, it shows the prices stations post on
-          Google Maps.
+          Without this, Pebbles finds stations on OpenStreetMap (free) and prices them from your fill-ups and the prices you tap in. With a Google Maps key, it shows the prices stations post on Google
+          Maps.
         </p>
         <ol className="small ink2" style={{ margin: 0, paddingLeft: 18 }}>
           <li>Go to console.cloud.google.com, make a project and turn on billing (a card is required).</li>

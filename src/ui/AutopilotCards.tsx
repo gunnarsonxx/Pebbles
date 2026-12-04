@@ -29,7 +29,8 @@ import { setBonusMove, setMove } from '../data/autopilot';
 import { fmtDay, fmtDayOrd, fmtShort } from '../core/dates';
 import { pebbles, usd } from '../core/money';
 import { minimumAdvance } from '../core/dailypay';
-import { MARCUS_REFERRAL } from '../core/edition';
+import { COMMUNITY, MARCUS_REFERRAL } from '../core/edition';
+import { SavingsPick } from './SavingsPick';
 import { desktop, platformKind } from '../platform';
 import { Browser } from '@capacitor/browser';
 import type { Standing } from '../core/guidelines';
@@ -125,9 +126,12 @@ export function SavingsAccountCard({ data }: { data: AppData }) {
         <div className="row">
           <PiggyBank style={{ color: 'var(--jade)' }} />
           <div className="grow small ink2">
-            Keep your goals in a high-yield savings account like Marcus? Connect it (Budget → Accounts) or import its statement. Pebbles keeps your goals equal to its balance, splits every deposit
-            between goals, and adds the interest to your pile.
+            Keep your goals in a high-yield savings account{COMMUNITY ? ' at any bank' : ' like Marcus'}? Pick it below (or connect it under Budget → Accounts). Pebbles keeps your goals equal to its
+            balance, splits every deposit between goals, and adds the interest to your pile.
           </div>
+        </div>
+        <div className="mt-s">
+          <SavingsPick data={data} />
         </div>
         {MARCUS_REFERRAL && <MarcusSignUp />}
       </div>

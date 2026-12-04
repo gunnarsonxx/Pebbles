@@ -1,4 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
+import { COMMUNITY } from '../../core/edition';
 import { Landmark, Link2, Plus, RefreshCw, Unlink, PiggyBank } from 'lucide-react';
 import type { AppData } from '../../data/useData';
 import { Field, NumberInput, Sheet, ToggleRow, TextInput, useConfirm, useToast } from '../components';
@@ -61,8 +62,8 @@ export function AccountsView({ data, openSettings }: { data: AppData; openSettin
         {!hasKeys ? (
           <div className="col">
             <p className="small ink2">
-              Connect your checking account and Marcus so Pebbles sees every purchase, your paycheck and your savings balance automatically. It uses Plaid’s free Trial plan; setup takes about five
-              minutes, once.
+              Connect your checking account and {COMMUNITY ? 'your savings account' : 'Marcus'} so Pebbles sees every purchase, your paycheck and your savings balance automatically. It uses Plaid’s
+              free Trial plan; setup takes about five minutes, once.
             </p>
             <button className="btn primary" style={{ alignSelf: 'flex-start' }} onClick={openSettings}>
               <Link2 /> Set Up Bank Connections
@@ -235,7 +236,7 @@ function AccountSheet({ account, onClose }: { account: Account; onClose: () => v
         <Field label="Name">
           <TextInput value={a.name} onChange={(v) => setA({ ...a, name: v })} />
         </Field>
-        {a.type === 'savings' && (
+        {a.type !== 'credit' && (
           <>
             <ToggleRow
               title="My Savings Goals Live Here"
@@ -243,7 +244,7 @@ function AccountSheet({ account, onClose }: { account: Account; onClose: () => v
               on={!!a.holdsGoals}
               onChange={(v) => setA({ ...a, holdsGoals: v })}
             />
-            <Field label="Interest Rate (APY)" hint="It’s on your Marcus app or statement. Pebbles projects your monthly interest from it.">
+            <Field label="Interest Rate (APY)" hint="It’s in your bank’s app or on your statement. Pebbles projects your monthly interest from it.">
               <NumberInput value={a.apy ?? null} allowEmpty onChange={(v) => setA({ ...a, apy: v })} suffix="%" />
             </Field>
           </>

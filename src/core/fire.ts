@@ -1,6 +1,7 @@
 // Retirement and FIRE (financial independence, retire early) math.
 // Uses "real" returns (after inflation) so every number is in today's dollars.
 import { round2 } from './money';
+import { COMMUNITY } from './edition';
 
 export interface FireInputs {
   age: number;
@@ -95,7 +96,7 @@ export function yearsToFiFromSavingsRate(ratePct: number, realPct = 5, withdrawa
 
 /** Where each next dollar should go: the order most of the FI / personal finance community agrees on. */
 export const ACCOUNT_ORDER = [
-  { step: 'Starter Emergency Fund', detail: 'About one month of expenses in high-yield savings (your Bedrock fund at Marcus).' },
+  { step: 'Starter Emergency Fund', detail: `About one month of expenses in high-yield savings (your Bedrock fund${COMMUNITY ? '' : ' at Marcus'}).` },
   { step: 'Full Employer 401(k) Match', detail: 'Contribute at least enough to get every dollar of match. It’s an instant 50–100% return.' },
   { step: 'Pay Off High-Interest Debt', detail: 'Credit cards and anything above roughly 7–8% interest.' },
   { step: 'Full Emergency Fund', detail: '3–6 months of expenses.' },

@@ -20,3 +20,4 @@ export const ANDROID_PACKAGE = COMMUNITY ? 'app.pebbles.community' : 'app.pebble
 
 /** Community build only: opening a Marcus account through this link gives the new saver (and the person who shared Pebbles) a rate boost. */
 export const MARCUS_REFERRAL = COMMUNITY ? 'https://www.marcus.com/share/TRI-A5F-MSB9' : '';
+

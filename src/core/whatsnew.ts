@@ -8,6 +8,12 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: 6,
+    date: '2026-12-04',
+    title: 'Any bank for your savings',
+    items: ['Settings → Budget → Your Savings Account: pick the account your goals live in at any bank (Ally, SoFi, a credit union…), or add one by hand with its balance and interest rate.'],
+  },
+  {
     id: 5,
     date: '2026-12-04',
     title: 'Temporary bills',
