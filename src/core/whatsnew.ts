@@ -8,6 +8,15 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: 5,
+    date: '2026-12-04',
+    title: 'Temporary bills',
+    items: [
+      'Budget → Bills → Add → Temporary: Pay in 4 (Afterpay, Klarna, Affirm, PayPal) or any payment plan. Set each payment, how many, the first date and how often.',
+      'Pebbles covers each payment on its date, then the bill drops off. It isn’t counted as an ongoing monthly bill.',
+    ],
+  },
+  {
     id: 4,
     date: '2026-12-02',
     title: 'Missed a trip? No problem',
