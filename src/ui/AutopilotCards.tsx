@@ -23,6 +23,7 @@ import { store } from '../data/store';
 import { saveSettings } from '../data/actions';
 import { setGoalSplit } from '../core/savingsAccount';
 import { round2 } from '../core/money';
+import { actualView } from '../core/actual';
 import type { Account, Goal } from '../core/types';
 import type { AppData } from '../data/useData';
 import { setBonusMove, setMove } from '../data/autopilot';
@@ -663,6 +664,8 @@ export function PastPlanCard({ data, back, setBack }: { data: AppData; back: num
   const { plan, period } = p;
   const a = p.actual;
   const [editing, setEditing] = useState(false);
+  // once you've said (or the bank shows) what really happened, the top shows that instead of the plan
+  const shown = a ? actualView(plan, a) : { net: plan.net, bills: plan.bills, savings: plan.savings, essentials: plan.essentials, enjoy: Math.max(0, plan.personal), allocations: plan.allocations };
   return (
     <>
       <div className="card">
@@ -679,7 +682,7 @@ export function PastPlanCard({ data, back, setBack }: { data: AppData; back: num
           </button>
         </div>
         <div className="hero-number" style={{ margin: '4px 0' }}>
-          {usd(plan.net)}
+          {usd(shown.net)}
         </div>
         <div className="small ink2">
           {p.received ? 'Take-home that came in' : 'Expected take-home (no deposit recorded)'}
@@ -687,26 +690,27 @@ export function PastPlanCard({ data, back, setBack }: { data: AppData; back: num
         </div>
         <div className="mt">
           <SplitBar
-            total={plan.net}
+            total={shown.net}
             parts={[
-              { key: 'bills', label: 'Bills', value: plan.bills, color: 'var(--sapphire)', hint: plan.billsTopUp ? 'Into your Bills account' : 'Bills' },
+              { key: 'bills', label: 'Bills', value: shown.bills, color: 'var(--sapphire)', hint: plan.billsTopUp ? 'Into your Bills account' : 'Bills' },
               {
                 key: 'you',
                 label: 'Your Money',
-                value: plan.essentials + Math.max(0, plan.personal),
+                value: shown.essentials + shown.enjoy,
                 color: 'var(--amethyst)',
-                hint: `${usd(plan.essentials, true)} groceries, gas & basics · ${usd(Math.max(0, plan.personal), true)} to enjoy`,
+                hint: `${usd(shown.essentials, true)} groceries, gas & basics · ${usd(shown.enjoy, true)} to enjoy`,
               },
-              { key: 'save', label: 'Savings', value: plan.savings, color: 'var(--jade)', hint: `${pebbles(plan.savings)} pebbles` },
+              { key: 'save', label: 'Savings', value: shown.savings, color: 'var(--jade)', hint: `${pebbles(shown.savings)} pebbles` },
             ]}
           />
+          {a && <div className="tiny muted mt-s">What actually happened{a.source === 'you' ? ', as you entered it' : ', from your bank'}. The plan is in the table below.</div>}
         </div>
-        {plan.allocations.length > 0 && (
+        {shown.allocations.length > 0 && (
           <div className="mt">
             <div className="eyebrow" style={{ marginBottom: 4 }}>
               Savings Went To
             </div>
-            {plan.allocations.map((a) => {
+            {shown.allocations.map((a) => {
               const g = data.goals.find((x) => x.id === a.goalId);
               return (
                 <div key={a.goalId} className="row" style={{ padding: '4px 0' }}>

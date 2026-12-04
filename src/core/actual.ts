@@ -41,3 +41,22 @@ export function actualSplit(opts: { txns: Transaction[]; payday: ISODate; nextPa
     found: { bills, savings: sav.filter((t) => t.amount > 0) },
   };
 }
+
+/**
+ * A past check as it really went: the actual take-home, bills and savings, the rest yours (groceries, gas and basics
+ * first, the rest to enjoy), and the savings shared across goals the way the plan shared them.
+ */
+export function actualView(plan: { essentials: number; savings: number; allocations: { goalId: string; amount: number }[] }, a: { net: number; bills: number; savings: number }) {
+  const you = Math.max(0, round2(a.net - a.bills - a.savings));
+  const essentials = Math.min(plan.essentials, you);
+  let allocations: { goalId: string; amount: number }[] = [];
+  if (a.savings > 0 && plan.savings > 0 && plan.allocations.length) {
+    allocations = plan.allocations.map((x) => ({ goalId: x.goalId, amount: Math.floor((x.amount / plan.savings) * a.savings * 100) / 100 }));
+    // the cents lost to rounding go to the biggest share, so it adds up exactly
+    const short = round2(a.savings - allocations.reduce((t, x) => t + x.amount, 0));
+    const big = allocations.reduce((m, x, i) => (x.amount > allocations[m].amount ? i : m), 0);
+    allocations[big] = { ...allocations[big], amount: round2(allocations[big].amount + short) };
+    allocations = allocations.filter((x) => x.amount > 0);
+  }
+  return { net: a.net, bills: a.bills, savings: a.savings, essentials: round2(essentials), enjoy: round2(you - essentials), allocations };
+}
