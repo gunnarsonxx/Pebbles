@@ -378,7 +378,7 @@ export interface DriveEntry {
   perGallon?: number | null;
   full?: boolean; // filled to full (needed for exact mpg)
   missedBefore?: boolean; // (old, unused)
-  missedTrip?: boolean; // you drove since your last log without logging it: this log's dash mpg is for this drive only
+  missedTrip?: boolean; // you drove since your last log without logging it (false: you said you didn't, even if the start suggests it)
   startOdometer?: number | null; // where this trip started: higher than your last log means trips weren't logged
   txnId?: string | null; // the bank charge this fill-up was
   note?: string;

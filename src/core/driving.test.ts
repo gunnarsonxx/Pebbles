@@ -121,3 +121,14 @@ describe('where a trip started', () => {
     expect(drivingStats(log, '2026-11-07')!.milesPerDay).toBe(80); // every mile still counts: 400 over 5 days
   });
 });
+
+describe('the missed-trip switch', () => {
+  const prev = e('2026-11-02', 1040);
+  it('switched off wins over the trip start', () => {
+    expect(missedBefore(e('2026-11-04', 1200, { startOdometer: 1100, missedTrip: false }), prev)).toBe(false);
+  });
+  it('a few miles between logs is not a missed trip', () => {
+    expect(missedBefore(e('2026-11-04', 1100, { startOdometer: 1044 }), prev)).toBe(false);
+    expect(missedBefore(e('2026-11-04', 1100, { startOdometer: 1046 }), prev)).toBe(true);
+  });
+});

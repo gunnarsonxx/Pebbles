@@ -3,7 +3,7 @@ import { Bell, Car, Gauge, Plus, Trash2 } from 'lucide-react';
 import { carSupported } from '../platform/car';
 import { CarReminderSheet } from './sheets/CarReminderSheet';
 import { Field, NumberInput, Sheet, ToggleRow, useConfirm, useToast } from './components';
-import { fillupMpg, monthlyFuelCost, trustworthy } from '../core/driving';
+import { fillupMpg, monthlyFuelCost, trustworthy, MISSED_GAP } from '../core/driving';
 import { fmtShort, today, addDays } from '../core/dates';
 import { uid, usd } from '../core/money';
 import { store } from '../data/store';
@@ -153,6 +153,11 @@ function DriveHistory({ data }: { data: AppData }) {
                 {e.dashMpg ? ` · dash ${e.dashMpg} mpg` : ''}
               </div>
             </div>
+            {e.missedTrip && (
+              <button className="btn ghost small" onClick={() => void store.put('drives', { ...e, missedTrip: false })}>
+                Not Missed
+              </button>
+            )}
             <button
               className="icon-btn"
               aria-label="Delete reading"
@@ -188,7 +193,7 @@ function DriveSheet({ data, onClose }: { data: AppData; onClose: () => void }) {
   const [total, setTotal] = useState<number | null>(todaysFuel?.gallons && todaysFuel?.perGallon ? Math.round(todaysFuel.gallons * todaysFuel.perGallon * 100) / 100 : null);
   const gal = gallons ?? (total && ppg ? Math.round((total / ppg) * 1000) / 1000 : null);
   const [full, setFull] = useState(true);
-  const [missed, setMissed] = useState(false);
+  const [missed, setMissed] = useState<boolean | null>(null); // null: not touched, so the trip start decides
   const [start, setStart] = useState<number | null>(null);
   const usual = data.driving?.mpg ?? data.settings.household.vehicleMpg ?? null;
   const since = odo != null && last ? odo - last.odometer : null;
@@ -197,7 +202,8 @@ function DriveSheet({ data, onClose }: { data: AppData; onClose: () => void }) {
   const gap = start != null && last ? Math.round(start - last.odometer) : null;
   const startLow = gap != null && gap < -1;
   const startHigh = start != null && odo != null && start > odo;
-  const autoMissed = gap != null && gap > 1;
+  const autoMissed = gap != null && gap > MISSED_GAP;
+  const isMissed = missed ?? autoMissed;
   const tripMiles = start != null && odo != null && odo >= start ? odo - start : null;
   // mpg since your last full fill-up (readings in between are fine; partial fills in between add their gallons)
   const lastFull = data.drives.find((d) => d.gallons && d.full !== false) ?? null;
@@ -226,7 +232,7 @@ function DriveSheet({ data, onClose }: { data: AppData; onClose: () => void }) {
               gallons: filled ? gal : null,
               perGallon: filled ? (ppg ?? (total && gallons ? Math.round((total / gallons) * 1000) / 1000 : null)) : null,
               full: filled ? full : undefined,
-              missedTrip: missed || autoMissed ? true : undefined,
+              missedTrip: missed != null ? missed : autoMissed ? true : undefined,
               startOdometer: start,
               txnId: filled ? usedTxn : null,
             };
@@ -256,11 +262,16 @@ function DriveSheet({ data, onClose }: { data: AppData; onClose: () => void }) {
         {tripMiles != null && !startHigh && <div className="small ink2">This trip: {mi(tripMiles)}.</div>}
         {startHigh && <div className="small bad">The start is higher than the odometer now. Check the numbers.</div>}
         {startLow && <div className="small warn">That’s lower than your last reading ({mi(last!.odometer)}). Check the number.</div>}
-        {autoMissed && <div className="small warn">{mi(gap!)} between your last log and this trip’s start: a trip you didn’t log. Pebbles marks it below. The miles still count.</div>}
+        {autoMissed && missed == null && (
+          <div className="small warn">
+            {mi(gap!)} between your last log and this trip’s start, so it looks like a trip you didn’t log. Pebbles turned the switch on below; turn it off if that’s not right. The miles count either
+            way.
+          </div>
+        )}
         <ToggleRow
           title="I Missed Logging a Trip Before This"
           hint="The miles still count. Your dash mpg below counts as this drive’s only, not spread over the trips you didn’t log."
-          on={missed || autoMissed}
+          on={isMissed}
           onChange={setMissed}
         />
         <Field label="MPG on Your Dash (Optional)" hint="For this drive. Leave it blank if you don’t have it.">

@@ -106,8 +106,12 @@ export function mpgStretches(entries: DriveEntry[], usualMpg: number | null = nu
  * include trips the reading doesn't cover, so it counts as a typical drive instead.
  */
 /** Trips went unlogged before this one: you said so, or it started past where your last log ended. */
+export const MISSED_GAP = 5; // a few miles between logs (parking, a quick stop) isn't a missed trip
+
 export function missedBefore(e: DriveEntry, prev: DriveEntry | null): boolean {
-  return !!e.missedTrip || (prev != null && e.startOdometer != null && e.startOdometer > prev.odometer + 1);
+  // what you said wins: switched off means no trips were missed, whatever the numbers look like
+  if (e.missedTrip != null) return e.missedTrip;
+  return prev != null && e.startOdometer != null && e.startOdometer > prev.odometer + MISSED_GAP;
 }
 
 export function dashMpg(entries: DriveEntry[], today: ISODate, windowDays = 120): { mpg: number; readings: number } | null {
