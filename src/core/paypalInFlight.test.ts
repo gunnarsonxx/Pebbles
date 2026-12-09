@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dedupePaypal, paypalFundingAccount, paypalInFlight, withInFlight } from './paypal';
+import { dedupePaypal, payLaterPurchases, paypalFundingAccount, paypalInFlight, refundAndPayLaterNotes, withInFlight } from './paypal';
 import type { Account, Transaction } from './types';
 
 const acct = (id: string, name: string, available: number): Account => ({ id, name, institution: name.split(' ')[0], type: 'checking', balance: available, available, source: 'plaid' });
@@ -89,5 +89,41 @@ describe('the bank had already taken it out when Pebbles first saw the purchase'
   });
   it('“Already Taken Out” settles it', () => {
     expect(bankHasIt({ ...steam, bankHas: true }, [], usaa)).toBe(true);
+  });
+});
+
+describe('refunds and Pay in 4 (your Dec 6–8 PayPal activity)', () => {
+  const accounts = [spend, bills, pp];
+  const etsy = tx({ id: 'etsy', date: '2026-12-06', description: 'ETSY INC', merchant: 'ETSY INC', amount: -67.67 });
+  const refund = tx({ id: 'refund', date: '2026-12-06', description: 'ETSY INC', merchant: 'ETSY INC', amount: 67.67, category: 'refunds' });
+  const p4 = tx({ id: 'p4', date: '2026-12-07', description: 'Etsy Inc', merchant: 'Etsy Inc', amount: -105.38, category: 'Pay in 4' });
+  const pay1 = tx({ id: 'pay1', date: '2026-12-07', description: 'Pay in 4', merchant: 'Pay in 4', amount: -26.35 });
+  const crunchy = tx({ id: 'cr', date: '2026-12-08', description: 'Crunchyroll, LLC', merchant: 'Crunchyroll, LLC', amount: -10.8 });
+  const all = [etsy, refund, p4, pay1, crunchy];
+
+  it('only what will really leave the bank: the Pay in 4 payment and Crunchyroll, not the refunded order or the full Pay in 4 price', () => {
+    const f = paypalInFlight(all, accounts, bills, '2026-12-09')!;
+    expect(f.amount).toBe(37.15); // 26.35 + 10.80, not 183.85
+    expect(f.txns.map((t) => t.id).sort()).toEqual(['cr', 'pay1']);
+  });
+  it('finds the Pay in 4 plan', () => {
+    expect(payLaterPurchases(all, accounts)).toEqual([
+      { purchaseId: 'p4', merchant: 'Etsy Inc', date: '2026-12-07', total: 105.38, installment: 26.35, installmentIds: ['pay1'], firstPayment: '2026-12-07' },
+    ]);
+  });
+  it('found by the payment even without the label', () => {
+    const plain = { ...p4, category: 'shopping' };
+    expect(payLaterPurchases([plain, pay1], accounts)[0]?.purchaseId).toBe('p4');
+  });
+  it('a later "Pay in 4" payment for an older order is just a payment', () => {
+    expect(payLaterPurchases([tx({ id: 'old', description: 'Pay in 4', merchant: 'Pay in 4', amount: -26.35 })], accounts)).toEqual([]);
+  });
+  it('spending counts the refunded order 0 times and the Pay in 4 order once', () => {
+    const notes = new Map(refundAndPayLaterNotes(all, accounts).map((u) => [u.id, u.patch]));
+    expect(notes.get('etsy')).toMatchObject({ excluded: true });
+    expect(notes.get('refund')).toMatchObject({ excluded: true });
+    expect(notes.get('pay1')).toMatchObject({ excluded: true });
+    expect(notes.get('p4')?.excluded).toBeUndefined();
+    expect(notes.has('cr')).toBe(false);
   });
 });

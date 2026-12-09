@@ -11,7 +11,7 @@ import { baseName, cleanItemName, fullName, plainNameFor } from '../core/groceri
 import { balanceBefore, knownTotal, paypalPurchases, type BalancePoint } from '../core/paypal';
 import { computeData, effectiveRules } from './useData';
 import { today } from '../core/dates';
-import { dedupePaypal } from '../core/paypal';
+import { dedupePaypal, refundAndPayLaterNotes } from '../core/paypal';
 import { findPaycheckDeposit, findSavingsTransfer, moveId, type MoveKey } from '../core/moves';
 import { goalsAccount, interestContributions, syncGoalsWithAccount, type Weight } from '../core/savingsAccount';
 import { addDays, diffDays } from '../core/dates';
@@ -201,7 +201,7 @@ export async function runAutopilot(): Promise<void> {
     }
 
     // 0) a PayPal purchase shows up at PayPal and at your bank: count it once
-    const dups = dedupePaypal(d.txns, d.accounts);
+    const dups = [...dedupePaypal(d.txns, d.accounts), ...refundAndPayLaterNotes(d.txns, d.accounts)];
     if (dups.length) {
       const byId = new Map(d.txns.map((t) => [t.id, t]));
       await store.putMany(
@@ -230,7 +230,9 @@ export async function runAutopilot(): Promise<void> {
           fresh.map((t) => {
             // the balance from before the purchase's day if we have it; otherwise right now
             const b = balanceBefore(hist, t.date);
-            return { ...t, seenBank: { accountId: from.id, available: b?.available ?? now, known: b?.known ?? known } };
+            // the saved copy, not the one read at the start: step 0 may have just added a note (refund, Pay in 4)
+            const cur = store.get('transactions', t.id) ?? t;
+            return { ...cur, seenBank: { accountId: from.id, available: b?.available ?? now, known: b?.known ?? known } };
           }),
         );
       }

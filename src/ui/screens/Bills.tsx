@@ -5,8 +5,9 @@ import type { AppData, LookAheadCheck, LookAheadPlan } from '../../data/useData'
 import { CategoryIcon, Field, NumberInput, Segmented, Sheet, TextInput, ToggleRow, useToast } from '../components';
 import { billDueDates, billsDueBetween, installmentsLeft, monthlyBillsTotal, monthlyEquivalent, roommateTransfer, yourAmount } from '../../core/budget';
 import { detectRecurring, type RecurringCandidate } from '../../core/analytics';
+import { payLaterPurchases } from '../../core/paypal';
 import { CATEGORIES, categoryOf } from '../../core/categories';
-import { addDays, addMonths, dayOfWeek, dowName, fmtDay, fmtMonth, fmtShort, makeDate, daysInMonth, relativeDays, today as todayISO } from '../../core/dates';
+import { addDays, addMonths, dayOfWeek, diffDays, dowName, fmtDay, fmtMonth, fmtShort, makeDate, daysInMonth, relativeDays, today as todayISO } from '../../core/dates';
 import { usd } from '../../core/money';
 import { billsCalendar } from '../../core/ics';
 import { cashAmount } from '../../core/coverage';
@@ -30,6 +31,12 @@ export function BillsView({ data }: { data: AppData }) {
   const bills = [...data.bills].sort((a, b) => Number(b.active && !done(b)) - Number(a.active && !done(a)) || a.dueDay - b.dueDay);
   const tempLeft = data.bills.filter((b) => b.active && b.installments).reduce((t, b) => t + installmentsLeft(b, data.today).left * cashAmount(b, data.bills), 0);
   const monthly = monthlyBillsTotal(data.bills);
+  // Pay in 4 purchases at PayPal that aren't a bill yet, with payments still to come
+  const newPayLater = payLaterPurchases(data.txns, data.accounts).filter((pl) => {
+    const already = data.bills.some((b) => b.installments && Math.abs(b.amount - pl.installment) <= 0.02 && Math.abs(diffDays(b.installments.first, pl.firstPayment)) <= 3);
+    const last = addDays(pl.firstPayment, 42);
+    return !already && last >= data.today && !data.dismissed.has(`paylater:${pl.purchaseId}`);
+  });
   const rm = roommateTransfer(data.bills);
 
   // what's due each day this month, plus paydays
@@ -188,6 +195,38 @@ export function BillsView({ data }: { data: AppData }) {
             <Plus /> Add
           </button>
         </div>
+        {newPayLater.map((pl) => (
+          <div key={pl.purchaseId} className="coverage-math" style={{ marginBottom: 10 }}>
+            <div className="small">
+              <span className="strong">Pay in 4 at PayPal: {pl.merchant}</span> · {usd(pl.total)}, paid {usd(pl.installment)} every 2 weeks from {fmtShort(pl.firstPayment)}.
+            </div>
+            <div className="row gap-s mt-s">
+              <button
+                className="btn small primary"
+                onClick={() =>
+                  void saveBill(
+                    newBill({
+                      name: `Pay in 4: ${pl.merchant}`.slice(0, 40),
+                      amount: pl.installment,
+                      frequency: 'biweekly',
+                      category: 'loans',
+                      autopay: true,
+                      matchPattern: 'PAY IN 4',
+                      installments: { first: pl.firstPayment, count: 4 },
+                      anchorDate: pl.firstPayment,
+                      dueDay: Number(pl.firstPayment.slice(8, 10)),
+                    }),
+                  )
+                }
+              >
+                <Plus /> Add the Payments as a Bill
+              </button>
+              <button className="btn small ghost" onClick={() => void dismissInsight(`paylater:${pl.purchaseId}`)}>
+                Not Now
+              </button>
+            </div>
+          </div>
+        ))}
         {bills.length ? (
           <div className="list">
             {bills.map((b) => (

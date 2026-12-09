@@ -40,6 +40,121 @@ export function dedupePaypal(txns: Transaction[], accounts: Account[]): PaypalUp
   return out;
 }
 
+// ---------- refunds and Pay in 4 ----------
+
+const who = (t: Transaction) =>
+  (t.merchant || t.description)
+    .toUpperCase()
+    .replace(/[^A-Z0-9 ]/g, ' ')
+    .replace(/\b(INC|LLC|CO|CORP|LTD|PAYMENT|TO|FROM|REFUND)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+const REFUNDISH = /refund|reversal|reversed|returned|return of|cancel/i;
+const PAY_LATER = /pay in 4|pay in four|pay later|pay monthly|installment|afterpay|klarna|affirm|sezzle|zip pay/i;
+const text = (t: Transaction) => `${t.description} ${t.merchant ?? ''} ${t.category ?? ''}`;
+const r2 = (v: number) => Math.round(v * 100) / 100;
+
+/**
+ * Purchases that came back: a refund for the same amount, in the same account, within two months after, from the
+ * same store or marked as a refund. Purchase id → refund id.
+ */
+export function refundPairs(txns: Transaction[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const used = new Set<string>();
+  const refunds = txns.filter((t) => t.amount > 0 && !t.dupOf).sort((a, b) => a.date.localeCompare(b.date));
+  for (const r of refunds) {
+    const looksRefund = REFUNDISH.test(text(r)) || r.category === 'refunds';
+    const p = txns
+      .filter(
+        (t) =>
+          t.amount < 0 &&
+          !t.dupOf &&
+          !used.has(t.id) &&
+          t.accountId === r.accountId &&
+          Math.abs(t.amount + r.amount) <= 0.01 &&
+          diffDays(r.date, t.date) >= 0 &&
+          diffDays(r.date, t.date) <= 60 &&
+          (looksRefund || (who(t) && who(t) === who(r))),
+      )
+      .sort((a, b) => b.date.localeCompare(a.date))[0];
+    if (!p) continue;
+    used.add(p.id);
+    out.set(p.id, r.id);
+  }
+  return out;
+}
+
+export interface PayLater {
+  purchaseId: string;
+  merchant: string;
+  date: ISODate;
+  total: number; // the whole purchase (positive)
+  installment: number; // each payment (positive)
+  installmentIds: string[]; // the payments seen so far
+  firstPayment: ISODate; // the first payment's date (at checkout, as a rule)
+}
+
+/**
+ * PayPal Pay in 4 (and other pay-later plans): the purchase shows for its full price, but only a quarter comes out
+ * now and the rest every two weeks. Found by its label, or by a payment of a quarter of it within a couple of days.
+ */
+export function payLaterPurchases(txns: Transaction[], accounts: Account[]): PayLater[] {
+  const ppIds = new Set(accounts.filter(isPaypalAccount).map((a) => a.id));
+  const neg = txns.filter((t) => ppIds.has(t.accountId) && t.amount < 0 && !t.dupOf && !FUNDING.test(`${t.description} ${t.merchant}`));
+  const quarterOf = (p: Transaction, q: Transaction) => q.id !== p.id && Math.abs(Math.abs(q.amount) - Math.abs(p.amount) / 4) <= 0.02;
+  // payments first: a "Pay in 4" line that's a quarter of another purchase is a payment, never a purchase itself
+  const isPayment = new Set<string>();
+  for (const q of neg) if (neg.some((p) => quarterOf(p, q) && diffDays(q.date, p.date) >= -1 && diffDays(q.date, p.date) <= 45 && (PAY_LATER.test(text(q)) || who(q) === who(p)))) isPayment.add(q.id);
+  const out: PayLater[] = [];
+  for (const p of neg) {
+    if (isPayment.has(p.id) || Math.abs(p.amount) < 20) continue;
+    const pays = neg.filter((q) => isPayment.has(q.id) && quarterOf(p, q) && diffDays(q.date, p.date) >= -1 && diffDays(q.date, p.date) <= 45).sort((a, b) => a.date.localeCompare(b.date));
+    // the purchase itself carries the label, or a quarter of it went out at checkout (within two days)
+    // labelled Pay in 4 with a store's name on it (a line called just "Pay in 4" is a payment for an older purchase)
+    const store = who(p)
+      .replace(/PAY IN 4|PAY IN FOUR|PAY LATER|PAY MONTHLY|INSTALLMENTS?|PAYPAL/g, ' ')
+      .trim();
+    const labelled = PAY_LATER.test(text(p)) && store.length > 2;
+    const atCheckout = pays.some((q) => Math.abs(diffDays(q.date, p.date)) <= 2);
+    if (!labelled && !atCheckout) continue;
+    out.push({
+      purchaseId: p.id,
+      merchant: p.merchant || p.description,
+      date: p.date,
+      total: r2(Math.abs(p.amount)),
+      installment: pays[0] ? r2(Math.abs(pays[0].amount)) : r2(Math.ceil((Math.abs(p.amount) / 4) * 100) / 100),
+      installmentIds: pays.map((q) => q.id),
+      firstPayment: pays[0]?.date ?? p.date,
+    });
+  }
+  return out;
+}
+
+/** Saved notes for refunds and Pay in 4, so Spending counts each once (only on lines you haven't touched). */
+export function refundAndPayLaterNotes(txns: Transaction[], accounts: Account[]): PaypalUpdate[] {
+  const out: PaypalUpdate[] = [];
+  const byId = new Map(txns.map((t) => [t.id, t]));
+  const fresh = (t: Transaction | undefined): t is Transaction => !!t && !t.excluded && !t.note;
+  for (const [pid, rid] of refundPairs(txns)) {
+    const p = byId.get(pid);
+    const r = byId.get(rid);
+    if (!fresh(p) || !fresh(r)) continue;
+    out.push({ id: p.id, patch: { excluded: true, note: `Refunded ${r.date.slice(5).replace('-', '/')}` } });
+    out.push({ id: r.id, patch: { excluded: true, note: `Refund of the ${p.date.slice(5).replace('-', '/')} purchase` } });
+  }
+  for (const pl of payLaterPurchases(txns, accounts)) {
+    const p = byId.get(pl.purchaseId);
+    if (p && !p.note) out.push({ id: p.id, patch: { note: `Pay in 4: ${usd2(pl.installment)} every 2 weeks` } });
+    // each payment is the same purchase again: the purchase counts as the spending, so the payments are skipped there
+    for (const id of pl.installmentIds) {
+      const q = byId.get(id);
+      if (fresh(q)) out.push({ id: q.id, patch: { excluded: true, note: `Pay in 4 payment for ${pl.merchant}` } });
+    }
+  }
+  return out;
+}
+const usd2 = (n: number) => `$${n.toFixed(2)}`;
+
 // ---------- PayPal purchases your bank hasn't caught up with ----------
 // PayPal reports a purchase right away; your bank's balance (through Plaid) can lag a day or more.
 // Until the bank's own PAYPAL line shows up, the purchase is "in flight": take it off the funding account.
@@ -99,7 +214,10 @@ export function paypalInFlight(txns: Transaction[], accounts: Account[], funding
   const ppIds = new Set(accounts.filter(isPaypalAccount).map((a) => a.id));
   if (!ppIds.size) return null;
   // past a week the bank has surely posted it (or PayPal used its own balance)
-  const open = paypalPurchases(txns, accounts, today).filter((t) => !bankHasIt(t, txns, funding));
+  // a refunded purchase never comes out; a Pay in 4 purchase comes out a payment at a time (those lines count instead)
+  const refunded = refundPairs(txns);
+  const later = new Set(payLaterPurchases(txns, accounts).map((p) => p.purchaseId));
+  const open = paypalPurchases(txns, accounts, today).filter((t) => !refunded.has(t.id) && !later.has(t.id) && !bankHasIt(t, txns, funding));
   if (!open.length) return null;
   return { accountId: funding.id, amount: Math.round(open.reduce((s, t) => s - t.amount, 0) * 100) / 100, txns: open };
 }
