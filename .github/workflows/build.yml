@@ -137,7 +137,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Pebbles build ${{ github.run_number }}
           prerelease: ${{ github.ref != 'refs/heads/main' }}
-          make_latest: ${{ github.ref == 'refs/heads/main' }}
+          make_latest: false
           body: |
             ## Not the owner? Download the **Community** files
             **Pebbles Community** is the version for everyone else: no one else's keys are built in, and setup walks you through your own state, store and bank. It installs as its own app with its own data, and only updates to newer Community files.
@@ -152,6 +152,31 @@ jobs:
             **Installing:** on Android, open the APK and allow installing from your browser or Files app when asked. On Windows, if SmartScreen appears, choose *More info → Run anyway* (the app isn't code-signed).
 
             Built from `${{ github.ref_name }}` at ${{ github.sha }}.
+          files: |
+            out/Pebbles.apk
+            out/Pebbles-Setup.exe
+            out/Pebbles-Community.apk
+            out/Pebbles-Community-Setup.exe
+      # One release whose files are always the newest, so download links never change:
+      #   https://github.com/gunnarsonxx/Pebbles/releases/download/latest/Pebbles-Community.apk
+      #   https://github.com/gunnarsonxx/Pebbles/releases/download/latest/Pebbles-Community-Setup.exe
+      # (The app's own updater only reads the numbered build-N releases.)
+      - name: Update the always-newest download
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          target_commitish: ${{ github.sha }}
+          name: Pebbles (newest download)
+          prerelease: false
+          make_latest: true
+          body: |
+            The newest Pebbles, updated with every build (now build ${{ github.run_number }}).
+
+            **Pebbles Community** (for everyone):
+            - Android: https://github.com/gunnarsonxx/Pebbles/releases/download/latest/Pebbles-Community.apk
+            - Windows: https://github.com/gunnarsonxx/Pebbles/releases/download/latest/Pebbles-Community-Setup.exe
+
+            **Installing:** on Android, open the APK and allow installing from your browser or Files app when asked. On Windows, if SmartScreen appears, choose *More info → Run anyway* (the app isn't code-signed).
           files: |
             out/Pebbles.apk
             out/Pebbles-Setup.exe
