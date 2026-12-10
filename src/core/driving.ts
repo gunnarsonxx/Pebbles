@@ -118,7 +118,7 @@ export function dashMpg(entries: DriveEntry[], today: ISODate, windowDays = 120)
   const sorted = [...entries].sort((a, b) => a.odometer - b.odometer || a.at - b.at);
   const rows: { mpg: number; miles: number | null }[] = [];
   sorted.forEach((e, i) => {
-    if (!e.dashMpg || e.dashMpg <= 5 || e.dashMpg >= 80 || diffDays(today, e.date) > windowDays) return;
+    if (!e.dashMpg || e.dashMpg <= 1 || e.dashMpg >= 80 || diffDays(today, e.date) > windowDays) return;
     const prev = i > 0 ? sorted[i - 1] : null;
     const m = prev ? e.odometer - prev.odometer : null;
     // the trip's own miles when you gave where it started; else the miles since your last log (unless trips were missed)

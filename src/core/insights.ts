@@ -5,6 +5,7 @@ import { averageCategory, detectRecurring, recentFullMonths, summarizeMonth } fr
 import { foodPlanMonthly, FOOD_PLAN_LABEL, inflationSinceReference } from './food';
 import { goalBalance, monthlyBillsTotal, monthlyEquivalent, threePaycheckMonths } from './budget';
 import { cleanMerchant } from './statements';
+import { isCanada } from './canada';
 import { round2, usd } from './money';
 import type { Bill, Contribution, Goal, ISODate, MarketData, Settings, Transaction } from './types';
 
@@ -174,14 +175,16 @@ export function generateInsights(i: InsightInput): Insight[] {
 
     // Groceries vs USDA
     const h = settings.household;
-    const plan = foodPlanMonthly(h, h.foodPlan, inflationSinceReference(i.market));
+    const canada = isCanada(settings.stateTax.state);
+    const plan = foodPlanMonthly(h, h.foodPlan, canada ? 0 : inflationSinceReference(i.market), canada);
+    const planName = canada ? `${FOOD_PLAN_LABEL[h.foodPlan]} level from Canada’s Food Price Report` : `USDA ${FOOD_PLAN_LABEL[h.foodPlan]} plan`;
     const groceries2 = avg(['groceries']);
     if (groceries2 > plan * 1.25) {
       out.push({
         id: 'groceries-high',
         kind: 'cut',
         title: 'Groceries Are Running Above Your Food Plan',
-        body: `You average ${usd(groceries2)}; the USDA ${FOOD_PLAN_LABEL[h.foodPlan]} plan for your household is about ${usd(plan)}. Store brands, a weekly meal plan and King Soopers digital coupons can close the gap.`,
+        body: `You average ${usd(groceries2)}; the ${planName} for your household is about ${usd(plan)}. Store brands, a weekly meal plan and ${canada ? 'your store’s app coupons and flyers' : 'King Soopers digital coupons'} can close the gap.`,
         monthlyImpact: round2((groceries2 - plan) * 0.5),
         priority: 55,
       });
@@ -190,7 +193,7 @@ export function generateInsights(i: InsightInput): Insight[] {
         id: 'groceries-good',
         kind: 'keep',
         title: 'Your Grocery Spending Is Right on Plan',
-        body: `${usd(groceries2)} a month is at or under the USDA ${FOOD_PLAN_LABEL[h.foodPlan]} plan (${usd(plan)}). Cooking at home is your strongest saving habit, so keep it going.`,
+        body: `${usd(groceries2)} a month is at or under the ${planName} (${usd(plan)}). Cooking at home is your strongest saving habit, so keep it going.`,
         monthlyImpact: 0,
         priority: 30,
       });

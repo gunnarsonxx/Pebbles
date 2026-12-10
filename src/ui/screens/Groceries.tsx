@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isCanada } from '../../core/canada';
 import { PRICE_STORE, PRICE_STORE_SHORT } from '../../core/edition';
 import { Camera, RefreshCw, ShoppingBasket, Store, Tag } from 'lucide-react';
 import type { AppData } from '../../data/useData';
@@ -139,9 +140,10 @@ export function GroceriesView({ data, openSettings }: { data: AppData; openSetti
                     <div>
                       <strong>Grocery budget:</strong> everything on your receipts from the last {Math.min(120, g.spanDays)} days that’s a need (not snacks, drinks, alcohol, nicotine or hot food), ÷{' '}
                       {g.spanDays} days × 30.4 days, plus {(taxRate * 100).toFixed(1)}% tax
-                      {need != null ? ` = ${usd(need)} a month` : ''}. It’s never set below the USDA Thrifty plan for your household
+                      {need != null ? ` = ${usd(need)} a month` : ''}. It’s never set below{' '}
+                      {isCanada(data.settings.stateTax.state) ? 'the thrifty end of Canada’s Food Price Report' : 'the USDA Thrifty plan'} for your household
                       {need != null && data.essentials.groceriesMonthly > need + 1 ? ` (${usd(data.essentials.groceriesMonthly, true)}), so that’s what’s used for now` : ''}.{' '}
-                      {need == null ? 'Until you have three receipts it uses the USDA plan.' : ''}
+                      {need == null ? `Until you have three receipts it uses ${isCanada(data.settings.stateTax.state) ? 'Canada’s Food Price Report' : 'the USDA plan'}.` : ''}
                     </div>
                     <div>
                       <strong>Average trip:</strong> the totals of your {g.trips} receipts ÷ {g.trips}.

@@ -27,7 +27,10 @@ import { syncClient, DEFAULT_PORT } from '../../data/syncClient';
 import { desktop, platformKind, type DesktopInfo, type DeviceInfo, type PairingInfo } from '../../platform';
 import { addDays, diffDays, fmtDay, fmtLong, toISO } from '../../core/dates';
 import { STATE_NAMES, rulesForYear } from '../../core/taxrules';
-import { holidaysInYear } from '../../core/holidays';
+import { holidaysFor, holidaysInYear } from '../../core/holidays';
+import { applyRegion, isCanada, PROVINCES, units } from '../../core/canada';
+import { RegionSelect } from '../RegionSelect';
+import { DEFAULT_HOLIDAYS, provinceHolidays } from '../../core/holidays';
 import { statusLabel } from '../../core/tax';
 import { FOOD_PLAN_LABEL, foodPlanMonthly } from '../../core/food';
 import { usd, uid } from '../../core/money';
@@ -207,7 +210,7 @@ function PaySection({ s, set }: { s: Settings; set: (f: (s: Settings) => Setting
           <p className="tiny muted mt">With different rates in one week, the law uses the week’s blended (weighted average) rate for overtime. Pick “Base rate” if your stubs show otherwise.</p>
         </div>
       </details>
-      <HolidaySettings p={p} set={set} />
+      <HolidaySettings p={p} set={set} region={s.stateTax.state} />
       <ToggleRow
         title="My Job Offers DailyPay"
         hint="Pay you can take before payday. Pebbles counts what you take against your next check, and only suggests it when bills can’t be covered any other way, and only the minimum."
@@ -223,11 +226,11 @@ function PaySection({ s, set }: { s: Settings; set: (f: (s: Settings) => Setting
   );
 }
 
-export function HolidaySettings({ p, set }: { p: Settings['pay']; set: (f: (s: Settings) => Settings) => void }) {
+export function HolidaySettings({ p, set, region = '' }: { p: Settings['pay']; set: (f: (s: Settings) => Settings) => void; region?: string }) {
   const h = p.holidays;
   const up = (patch: Partial<Settings['pay']['holidays']>) => set((x) => ({ ...x, pay: { ...x.pay, holidays: { ...x.pay.holidays, ...patch, confirmed: true } } }));
   const year = new Date().getFullYear();
-  const list = holidaysInYear(year, h);
+  const list = holidaysInYear(year, h, holidaysFor(isCanada(region)));
   return (
     <div className="col gap-l">
       <div className="divider" />
@@ -284,6 +287,30 @@ function TaxSection({ data, set }: { data: AppData; set: (f: (s: Settings) => Se
   const stateRules = yr.rules.states[st.state];
   const locals = Object.keys(stateRules?.localTaxes ?? {});
   const [checking, setChecking] = useState(false);
+  if (isCanada(st.state)) {
+    return (
+      <Section title="Taxes">
+        <div className="form-grid two">
+          <Field label="Province or Territory" hint="Quebec isn’t supported yet">
+            <RegionSelect value={st.state} onChange={(code) => set((x) => applyRegion(x, code, DEFAULT_HOLIDAYS, provinceHolidays))} />
+          </Field>
+          <Field label="City">
+            <TextInput value={st.city} onChange={(v) => set((x) => ({ ...x, stateTax: { ...x.stateTax, city: v } }))} />
+          </Field>
+          <Field label="Extra Tax per Paycheque" hint="If you asked for more on your TD1 (additional tax)">
+            <NumberInput value={s.w4.extraWithholding} onChange={(v) => set((x) => ({ ...x, w4: { ...x.w4, extraWithholding: v ?? 0 } }))} prefix="$" />
+          </Field>
+        </div>
+        <div className="card tint" style={{ padding: 14 }}>
+          <div className="strong">Canadian tax tables · 2026 (built in)</div>
+          <p className="tiny ink2" style={{ margin: '6px 0 0' }}>
+            Federal and {PROVINCES[st.state.toUpperCase()]} income tax on the basic TD1 claim, CPP (5.95%, and CPP2 above $74,600) and EI (1.63%), worked out the way the CRA’s payroll formulas do.
+            Ontario includes its surtax and Health Premium; B.C. its tax reduction. Upload a pay stub and Pebbles learns any gap between this and your real cheques.
+          </p>
+        </div>
+      </Section>
+    );
+  }
   return (
     <Section title="Taxes">
       <Field label="Filing Status (from Your W-4)">
@@ -315,14 +342,8 @@ function TaxSection({ data, set }: { data: AppData; set: (f: (s: Settings) => Se
       </div>
       <div className="divider" />
       <div className="form-grid two">
-        <Field label="State">
-          <select className="input" value={st.state} onChange={(e) => set((x) => ({ ...x, stateTax: { ...x.stateTax, state: e.target.value, localTax: null } }))}>
-            {Object.entries(STATE_NAMES).map(([k, v]) => (
-              <option key={k} value={k}>
-                {v}
-              </option>
-            ))}
-          </select>
+        <Field label="State or Province">
+          <RegionSelect value={st.state} onChange={(code) => set((x) => applyRegion(x, code, DEFAULT_HOLIDAYS, provinceHolidays))} />
         </Field>
         <Field label="City">
           <TextInput value={st.city} onChange={(v) => set((x) => ({ ...x, stateTax: { ...x.stateTax, city: v } }))} />
@@ -406,7 +427,7 @@ function TaxSection({ data, set }: { data: AppData; set: (f: (s: Settings) => Se
 
 // ---------------- deductions ----------------
 
-const KIND_LABEL: Record<DeductionKind, string> = {
+const KIND_LABEL_US: Record<DeductionKind, string> = {
   traditional_401k: '401(k) / 403(b) (Pre-Tax)',
   roth_401k: 'Roth 401(k) (After Tax)',
   section125: 'Health / Dental / Vision (Pre-Tax)',
@@ -414,7 +435,16 @@ const KIND_LABEL: Record<DeductionKind, string> = {
   post_tax: 'Other (After Tax)',
 };
 
+const KIND_LABEL_CA: Record<DeductionKind, string> = {
+  traditional_401k: 'RRSP / Pension Plan (Pre-Tax)',
+  roth_401k: 'TFSA (After Tax)',
+  section125: 'Union Dues / Other Pre-Tax',
+  hsa: 'Health Spending Account (Pre-Tax)',
+  post_tax: 'Other (After Tax)',
+};
+
 function DeductionsSection({ s, set }: { s: Settings; set: (f: (s: Settings) => Settings) => void }) {
+  const KIND_LABEL = isCanada(s.stateTax.state) ? KIND_LABEL_CA : KIND_LABEL_US;
   const update = (id: string, patch: Partial<PayrollDeduction>) => set((x) => ({ ...x, deductions: x.deductions.map((d) => (d.id === id ? { ...d, ...patch } : d)) }));
   return (
     <Section title="Paycheck Deductions">
@@ -475,6 +505,7 @@ function DeductionsSection({ s, set }: { s: Settings; set: (f: (s: Settings) => 
 function HouseholdSection({ s, set }: { s: Settings; set: (f: (s: Settings) => Settings) => void }) {
   const h = s.household;
   const up = (patch: Partial<Settings['household']>) => set((x) => ({ ...x, household: { ...x.household, ...patch } }));
+  const u = units(s.stateTax.state);
   return (
     <Section title="Household & Car">
       <div className="form-grid two">
@@ -491,15 +522,27 @@ function HouseholdSection({ s, set }: { s: Settings; set: (f: (s: Settings) => S
           <NumberInput value={h.otherEssentialsMonthly} onChange={(v) => up({ otherEssentialsMonthly: v ?? 0 })} prefix="$" />
         </Field>
       </div>
-      <Field label="Grocery Comfort Level" hint={`USDA ${FOOD_PLAN_LABEL[h.foodPlan]} plan for your household ≈ ${usd(foodPlanMonthly(h), true)}/month`}>
+      <Field
+        label="Grocery Comfort Level"
+        hint={
+          u.canada
+            ? `${FOOD_PLAN_LABEL[h.foodPlan]} level for your household ≈ ${usd(foodPlanMonthly(h, h.foodPlan, 0, true), true)}/month (Canada’s Food Price Report 2026)`
+            : `USDA ${FOOD_PLAN_LABEL[h.foodPlan]} plan for your household ≈ ${usd(foodPlanMonthly(h), true)}/month`
+        }
+      >
         <Segmented value={h.foodPlan} options={(['thrifty', 'low', 'moderate', 'liberal'] as const).map((p) => ({ value: p, label: FOOD_PLAN_LABEL[p] }))} onChange={(v) => up({ foodPlan: v })} />
       </Field>
       <div className="form-grid two">
         <Field label="Car Fuel Economy">
-          <NumberInput value={h.vehicleMpg} allowEmpty onChange={(v) => up({ vehicleMpg: v })} suffix="mpg" />
+          <NumberInput
+            value={h.vehicleMpg != null ? u.eff(h.vehicleMpg) : null}
+            allowEmpty
+            onChange={(v) => up({ vehicleMpg: v != null && v > 0 ? u.fromEff(v) : null })}
+            suffix={u.canada ? 'L/100 km' : 'mpg'}
+          />
         </Field>
-        <Field label="Miles Driven per Month" hint="Commute + errands">
-          <NumberInput value={h.milesPerMonth} allowEmpty onChange={(v) => up({ milesPerMonth: v })} suffix="mi" />
+        <Field label={u.canada ? 'Kilometres Driven per Month' : 'Miles Driven per Month'} hint="Commute + errands">
+          <NumberInput value={h.milesPerMonth} allowEmpty onChange={(v) => up({ milesPerMonth: v })} suffix={u.dist} />
         </Field>
       </div>
     </Section>

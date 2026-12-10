@@ -63,7 +63,7 @@ export async function createHostedLink(http: HttpFn, creds: PlaidCreds, userId: 
   const body: Record<string, unknown> = {
     client_name: 'Pebbles',
     language: 'en',
-    country_codes: ['US'],
+    country_codes: ['US', 'CA'], // banks in the U.S. and Canada
     user: { client_user_id: userId },
     hosted_link: hosted,
   };

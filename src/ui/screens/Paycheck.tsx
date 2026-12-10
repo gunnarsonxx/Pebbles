@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
+import { isCanada, PROVINCES } from '../../core/canada';
 import { CalendarDays, ChevronLeft, ChevronRight, FileText, Plus, RotateCcw, Sprout, Info, Moon, Clock, Sparkles } from 'lucide-react';
 import type { AppData } from '../../data/useData';
 import { DayEditor } from '../sheets/DayEditor';
@@ -255,7 +256,9 @@ function PaycheckView({ data, idx, setIdx, openShifts }: { data: AppData; go: Go
           <div className="row small muted" style={{ alignItems: 'flex-start' }}>
             <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
             <div>
-              {est.rulesYearUsed} tax tables ({est.rulesStatus}) · version {data.rulesFile.version}. Federal uses the IRS Pub 15-T method; Colorado uses DR 1098.
+              {isCanada(data.settings.stateTax.state)
+                ? '2026 Canadian tax tables (built in): federal and provincial tax, CPP and EI the way the CRA’s payroll formulas work, on the basic TD1 claim.'
+                : `${est.rulesYearUsed} tax tables (${est.rulesStatus}) · version ${data.rulesFile.version}. Federal uses the IRS Pub 15-T method; Colorado uses DR 1098.`}
               {w.warnings.map((x) => (
                 <div key={x} className="warn">
                   {x}
@@ -437,7 +440,7 @@ function ShiftsView({ data, idx, nowIdx, setIdx, openPaycheck }: { data: AppData
       </div>
       {editing && <DayEditor date={editing} data={data} onClose={() => setEditing(null)} />}
       {shiftsOpen && <ShiftsSheet pay={settings.pay} onClose={() => setShiftsOpen(false)} />}
-      {holidaysOpen && <HolidaysSheet pay={settings.pay} onClose={() => setHolidaysOpen(false)} />}
+      {holidaysOpen && <HolidaysSheet pay={settings.pay} region={settings.stateTax.state} onClose={() => setHolidaysOpen(false)} />}
     </div>
   );
 }
@@ -561,7 +564,7 @@ function History({ data }: { data: AppData }) {
                   </div>
                 )}
                 <div className="divider" style={{ margin: '6px 0' }} />
-                {[{ k: 'Federal', v: tr.federal }, ...(tr.state ? [{ k: data.settings.stateTax.state === 'CO' ? 'Colorado' : data.settings.stateTax.state, v: tr.state }] : [])].map(({ k, v }) => (
+                {[{ k: 'Federal', v: tr.federal }, ...(tr.state ? [{ k: (PROVINCES[data.settings.stateTax.state.toUpperCase()] ?? (data.settings.stateTax.state === 'CO' ? 'Colorado' : data.settings.stateTax.state)), v: tr.state }] : [])].map(({ k, v }) => (
                   <div key={k} style={{ padding: '3px 0' }}>
                     <div className="row between small">
                       <span className="strong">{k}</span>
@@ -691,7 +694,7 @@ function ShiftsSheet({ pay, onClose }: { pay: PaySettings; onClose: () => void }
   );
 }
 
-function HolidaysSheet({ pay, onClose }: { pay: PaySettings; onClose: () => void }) {
+function HolidaysSheet({ pay, region, onClose }: { pay: PaySettings; region: string; onClose: () => void }) {
   return (
     <Sheet
       title="Holiday Pay"
@@ -719,7 +722,7 @@ function HolidaysSheet({ pay, onClose }: { pay: PaySettings; onClose: () => void
         </>
       }
     >
-      <HolidaySettings p={pay} set={(f) => void saveSettings(f)} />
+      <HolidaySettings p={pay} set={(f) => void saveSettings(f)} region={region} />
     </Sheet>
   );
 }

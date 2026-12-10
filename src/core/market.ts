@@ -6,6 +6,7 @@
 // - Food: BLS CPI-U "food at home" for the West region (year-over-year change) and BLS
 //   average prices for everyday staples in the West.
 import type { MarketData } from './types';
+import { isCanada } from './canada';
 import { blsRegion, gasSeries } from './regions';
 
 export type HttpFn = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<{ status: number; text: string }>;
@@ -65,6 +66,11 @@ export async function fetchEiaGas(http: HttpFn, apiKey: string, series = 'EMM_EP
 }
 
 export async function refreshMarket(http: HttpFn, eiaKey: string, prev: MarketData | null, state = 'CO'): Promise<MarketData> {
+  // Canada: the U.S. gas and food price series don't apply. Gas comes from your own fill-ups and receipts
+  // (or the price you type), with Canada's average as the fallback; groceries use Canada's Food Price Report.
+  if (isCanada(state)) {
+    return { id: 'market', gas: null, foodCpi: null, staples: [], fetchedAt: Date.now(), manualGasPrice: prev?.manualGasPrice ?? null, errors: [] };
+  }
   const gasArea = gasSeries(state);
   const region = blsRegion(state);
   const STAPLES = staplesFor(region.code);

@@ -29,6 +29,15 @@ export function lineKind(label: string): PaystubLine['kind'] | 'gross' | 'net' |
   if (/GROSS|TOTAL\s*EARNINGS|EARNINGS\s*TOTAL|TOTAL\s*PAY\b(?!.*NET)/.test(u)) return 'gross';
   if (/ROTH/.test(u)) return 'posttax';
   if (/FAMLI|\bFLI\b|PFML|FAM(ILY)?\s*(MED|LEAVE)|PAID\s*LEAVE/.test(u)) return 'famli';
+  // Canada: CPP/CPP2 sit where Social Security does, EI where Medicare does, provincial tax where state tax does
+  if (/\bCPP\s*2?\b|CANADA\s*PENSION|\bC\.P\.P\.?/.test(u)) return 'social_security';
+  if (/\bE\.?I\.?(\s*PREM(IUM)?S?)?$|^EI\b|EMPLOYMENT\s*INS/.test(u)) return 'medicare';
+  if (
+    /PROV(INCIAL|\.)?\s*(INCOME\s*)?TAX|^(ON|AB|BC|MB|SK|NS|NB|NL|PE|PEI|YT|NT|NU)\s*(INCOME\s*)?TAX|ONTARIO|ALBERTA|BRITISH\s*COLUMBIA|MANITOBA|SASKATCHEWAN|NOVA\s*SCOTIA|NEW\s*BRUNSWICK|NEWFOUNDLAND|PRINCE\s*EDWARD|YUKON|NUNAVUT|NORTHWEST\s*TERR/.test(
+      u,
+    )
+  )
+    return 'state';
   if (/FED[A-Z]*\s*(INCOME|WITH|W\/?H|TAX|FIT)|\bFITW?\b|^FEDERAL|FEDERAL\s*INCOME/.test(u)) return 'federal';
   if (/SOC(IAL)?\s*SEC|OASDI|\bSS\b|FICA\s*-?\s*SS|SOCSEC|SOC\s*SEC|^FICA$|^FICA\s*(EE|TAX|W\/?H)?$/.test(u)) return 'social_security';
   if (/MEDICARE|\bMED\b|FICA\s*-?\s*MED|\bMEDI\b/.test(u)) return 'medicare';
@@ -332,7 +341,15 @@ export function deductionsFromStub(stub: Pick<Paystub, 'lines' | 'gross'>): Payr
     .filter((l) => (l.kind === 'pretax' || l.kind === 'posttax') && l.current > 0)
     .map((l, i) => {
       const u = l.label.toUpperCase();
-      const kind: DeductionKind = /ROTH/.test(u) ? 'roth_401k' : /401|403|457|RETIRE/.test(u) ? 'traditional_401k' : /\bHSA\b/.test(u) ? 'hsa' : l.kind === 'pretax' ? 'section125' : 'post_tax';
+      const kind: DeductionKind = /ROTH|TFSA/.test(u)
+        ? 'roth_401k'
+        : /401|403|457|RETIRE|RRSP|\bRPP\b|DPSP|PENSION\s*PLAN/.test(u)
+          ? 'traditional_401k'
+          : /\bHSA\b/.test(u)
+            ? 'hsa'
+            : l.kind === 'pretax'
+              ? 'section125'
+              : 'post_tax';
       const pctValue = gross > 0 ? (l.current / gross) * 100 : 0;
       const isPct = (kind === 'traditional_401k' || kind === 'roth_401k') && gross > 0 && Math.abs(pctValue - Math.round(pctValue)) < 0.05 && Math.round(pctValue) > 0;
       return {

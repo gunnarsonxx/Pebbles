@@ -1,6 +1,7 @@
 // A rough look at next spring's tax return, from this year's pay stubs (their year-to-date totals) plus what the
 // rest of the year's paychecks should add. Only the current calendar year counts: last year's stubs don't.
 import { bracketTax } from './tax';
+import { CANADA_2026, canadaYearTax, isCanada } from './canada';
 import type { TaxYearRules } from './taxrules';
 import type { FilingStatus, Paystub } from './types';
 
@@ -51,6 +52,27 @@ export function estimateReturn(opts: {
   });
   const gross = ytd.gross + rest.gross;
   const pretax = ytd.pretax + rest.pretax;
+  if (isCanada(opts.state)) {
+    // Canada: the year's CPP and EI from the year's pay, then federal and provincial tax on what's left
+    const y = CANADA_2026;
+    const cpp = Math.max(0, Math.min(gross, y.cpp.ympe) - y.cpp.exemption) * y.cpp.rate;
+    const cpp2 = Math.max(0, Math.min(gross, y.cpp.yampe) - y.cpp.ympe) * y.cpp.cpp2Rate;
+    const ei = Math.min(gross, y.ei.maxInsurable) * y.ei.rate;
+    const owed = canadaYearTax({ taxable: gross - pretax, cpp, cpp2, ei, province: opts.state.toUpperCase(), employment: gross });
+    const fw = ytd.federal + rest.federal;
+    const pw = ytd.state + rest.state;
+    return {
+      year: opts.year,
+      stubs: mine.length,
+      throughDate: newest.payDate,
+      gross: r2(gross),
+      pretax: r2(pretax),
+      federal: { withheld: r2(fw), owed: owed.federal, refund: r2(fw - owed.federal) },
+      state: { withheld: r2(pw), owed: owed.provincial, refund: r2(pw - owed.provincial) },
+      overtimeDeduction: 0,
+      remainingChecks: opts.remaining.length,
+    };
+  }
   const f = opts.rules.federal;
   const taxable = Math.max(0, gross - pretax - f.standardDeduction[opts.filing] - opts.overtimeDeduction);
   const fedOwed = bracketTax(taxable, f.brackets[opts.filing]);

@@ -4,6 +4,7 @@ import { carSupported } from '../platform/car';
 import { CarReminderSheet } from './sheets/CarReminderSheet';
 import { Field, NumberInput, Sheet, ToggleRow, useConfirm, useToast } from './components';
 import { fillupMpg, monthlyFuelCost, trustworthy, MISSED_GAP } from '../core/driving';
+import { units, type Units } from '../core/canada';
 import { fmtShort, today, addDays } from '../core/dates';
 import { uid, usd } from '../core/money';
 import { store } from '../data/store';
@@ -11,7 +12,9 @@ import { updateTransaction } from '../data/actions';
 import type { AppData } from '../data/useData';
 import type { DriveEntry } from '../core/types';
 
-const mi = (n: number) => `${Math.round(n).toLocaleString()} mi`;
+// miles or kilometres, gallons or litres: set from where you live each time the card renders (its sheets render under it)
+let U: Units = units('CO');
+const mi = (n: number) => `${Math.round(n).toLocaleString()} ${U.dist}`;
 
 // tapping the car reminder opens the log, even when this card wasn't on screen yet
 let wantLog = false;
@@ -22,6 +25,7 @@ export function openCarLog() {
 
 /** Your car: odometer readings → how much you drive, your real mpg, and what gas costs a month. */
 export function DrivingCard({ data }: { data: AppData }) {
+  U = units(data.settings.stateTax.state);
   const [logging, setLogging] = useState(false);
   const [history, setHistory] = useState(false);
   const [reminder, setReminder] = useState(false);
@@ -67,7 +71,7 @@ export function DrivingCard({ data }: { data: AppData }) {
       {!s || s.readings < 2 ? (
         <p className="small ink2" style={{ margin: 0 }}>
           {s ? `Last reading: ${mi(s.lastOdometer ?? 0)} on ${fmtShort(s.lastDate!)}. ` : ''}
-          After a few readings Pebbles shows how far you drive, your real mpg, and what gas costs you a month. After two weeks it replaces the guess in your budget.
+          After a few readings Pebbles shows how far you drive, your real {U.canada ? 'fuel use' : 'mpg'}, and what gas costs you a month. After two weeks it replaces the guess in your budget.
         </p>
       ) : (
         <>
@@ -75,7 +79,7 @@ export function DrivingCard({ data }: { data: AppData }) {
             <div>
               <div className="small muted">Gas a month</div>
               <div className="big-number">{cost != null ? usd(cost, true) : '—'}</div>
-              <div className="tiny muted">{price ? `at ${usd(price)}/gal` : 'needs a gas price'}</div>
+              <div className="tiny muted">{price ? `at ${usd(price)}/${U.fuel}` : 'needs a gas price'}</div>
             </div>
             <div>
               <div className="small muted">You drive</div>
@@ -84,13 +88,13 @@ export function DrivingCard({ data }: { data: AppData }) {
             </div>
             <div>
               <div className="small muted">Mileage</div>
-              <div className="big-number">{mpg ? `${mpg} mpg` : '—'}</div>
+              <div className="big-number">{U.effText(mpg)}</div>
               <div className="tiny muted">
                 {s.mpgFrom === 'dash'
                   ? `from your dash, ${s.dashReadings} drive${s.dashReadings === 1 ? '' : 's'}${s.fillupMpg ? ` · fill-ups say ${s.fillupMpg}` : ''}`
                   : s.mpgFrom === 'fillups'
                     ? `from ${s.fillups} fill-up${s.fillups === 1 ? '' : 's'}`
-                    : 'from Settings until you log your dash mpg'}
+                    : `from Settings until you log your dash ${U.canada ? 'reading' : 'mpg'}`}
               </div>
             </div>
           </div>
@@ -103,15 +107,15 @@ export function DrivingCard({ data }: { data: AppData }) {
           <div className="drive-week mt-s" aria-label="Average miles by day of the week">
             {s.byWeekday.map((d) => (
               <div key={d.day} className="drive-day">
-                <div className="drive-bar" style={{ height: `${Math.max(3, (d.miles / max) * 46)}px` }} title={`${d.day}: ${Math.round(d.miles)} mi`} />
+                <div className="drive-bar" style={{ height: `${Math.max(3, (d.miles / max) * 46)}px` }} title={`${d.day}: ${Math.round(d.miles)} ${U.dist}`} />
                 <span className="tiny muted">{d.day[0]}</span>
               </div>
             ))}
           </div>
           {s.skipped.length > 0 && (
             <p className="tiny warn" style={{ margin: '8px 0 0' }}>
-              Left out of your mpg: {s.skipped.map((k) => `${fmtShort(k.from)} – ${fmtShort(k.to)} (${k.mpg} mpg is too high to be right; probably a fill-up that wasn’t logged)`).join('; ')}. The
-              miles still count.
+              Left out of your mpg: {s.skipped.map((k) => `${fmtShort(k.from)} – ${fmtShort(k.to)} (${U.effText(k.mpg)} can’t be right; probably a fill-up that wasn’t logged)`).join('; ')}. The miles
+              still count.
             </p>
           )}
           <p className="tiny muted" style={{ margin: '8px 0 0' }}>
@@ -147,10 +151,10 @@ function DriveHistory({ data }: { data: AppData }) {
               <div className="tiny muted">
                 {fmtShort(e.date)}
                 {prev ? ` · +${mi(e.odometer - prev.odometer)}` : ''}
-                {e.gallons ? ` · filled ${e.gallons} gal${e.perGallon ? ` at ${usd(e.perGallon)}` : ''}` : ''}
+                {e.gallons ? ` · filled ${e.gallons} ${U.fuel}${e.perGallon ? ` at ${usd(e.perGallon)}` : ''}` : ''}
                 {e.startOdometer != null && e.odometer >= e.startOdometer ? ` · trip ${mi(e.odometer - e.startOdometer)}` : ''}
                 {e.missedTrip ? ' · after a trip you didn’t log' : ''}
-                {e.dashMpg ? ` · dash ${e.dashMpg} mpg` : ''}
+                {e.dashMpg ? ` · dash ${U.effText(e.dashMpg)}` : ''}
               </div>
             </div>
             {e.missedTrip && (
@@ -228,7 +232,8 @@ function DriveSheet({ data, onClose }: { data: AppData; onClose: () => void }) {
               date: today(),
               at: Date.now(),
               odometer: odo!,
-              dashMpg: dash,
+              // typed as your dash shows it (mpg, or L/100 km in Canada); kept as distance per unit of fuel
+              dashMpg: dash != null && dash > 0 ? U.fromEff(dash) : null,
               gallons: filled ? gal : null,
               perGallon: filled ? (ppg ?? (total && gallons ? Math.round((total / gallons) * 1000) / 1000 : null)) : null,
               full: filled ? full : undefined,
@@ -246,7 +251,7 @@ function DriveSheet({ data, onClose }: { data: AppData; onClose: () => void }) {
       }
     >
       <div className="col gap-l">
-        <Field label="Odometer" hint={last ? `Last time: ${mi(last.odometer)} on ${fmtShort(last.date)}` : 'The total miles on your dash'}>
+        <Field label="Odometer" hint={last ? `Last time: ${mi(last.odometer)} on ${fmtShort(last.date)}` : `The total ${U.canada ? 'kilometres' : 'miles'} on your dash`}>
           <NumberInput value={odo} onChange={setOdo} allowEmpty suffix="mi" autoFocus ariaLabel="Odometer" />
         </Field>
         {since != null && since >= 0 && <div className="small ink2">{mi(since)} since your last reading.</div>}
@@ -270,12 +275,12 @@ function DriveSheet({ data, onClose }: { data: AppData; onClose: () => void }) {
         )}
         <ToggleRow
           title="I Missed Logging a Trip Before This"
-          hint="The miles still count. Your dash mpg below counts as this drive’s only, not spread over the trips you didn’t log."
+          hint={`The ${U.canada ? 'kilometres' : 'miles'} still count. Your dash reading below counts as this drive’s only, not spread over the trips you didn’t log.`}
           on={isMissed}
           onChange={setMissed}
         />
-        <Field label="MPG on Your Dash (Optional)" hint="For this drive. Leave it blank if you don’t have it.">
-          <NumberInput value={dash} onChange={setDash} allowEmpty suffix="mpg" ariaLabel="Dash mpg" />
+        <Field label={`${U.canada ? 'L/100 km' : 'MPG'} on Your Dash (Optional)`} hint="For this drive. Leave it blank if you don’t have it.">
+          <NumberInput value={dash} onChange={setDash} allowEmpty suffix={U.canada ? 'L/100' : 'mpg'} ariaLabel="Dash mpg" />
         </Field>
         {gasCharges.length > 0 && (
           <div className="coverage-math">
@@ -316,7 +321,7 @@ function DriveSheet({ data, onClose }: { data: AppData; onClose: () => void }) {
             ))}
           </div>
         )}
-        <ToggleRow title="I Filled Up" hint="Two fill-ups in a row give your exact mpg" on={filled} onChange={setFilled} />
+        <ToggleRow title="I Filled Up" hint={`Two fill-ups in a row give your exact ${U.canada ? 'fuel use' : 'mpg'}`} on={filled} onChange={setFilled} />
         {filled && (
           <>
             <div className="small ink2">From the pump: any two of these and Pebbles works out the third.</div>
@@ -324,10 +329,10 @@ function DriveSheet({ data, onClose }: { data: AppData; onClose: () => void }) {
               <Field label="Total Paid" hint={usedTxn ? 'From your bank; change it to just the gas if you bought other things too' : undefined}>
                 <NumberInput value={total} onChange={setTotal} allowEmpty prefix="$" money ariaLabel="Total paid" />
               </Field>
-              <Field label="Price per Gallon">
+              <Field label={`Price per ${U.canada ? 'Litre' : 'Gallon'}`}>
                 <NumberInput value={ppg} onChange={setPpg} allowEmpty prefix="$" ariaLabel="Price per gallon" />
               </Field>
-              <Field label="Gallons" hint={gallons == null && gal ? `About ${gal} gal` : undefined}>
+              <Field label={U.canada ? 'Litres' : 'Gallons'} hint={gallons == null && gal ? `About ${gal} ${U.fuel}` : undefined}>
                 <NumberInput value={gallons} onChange={setGallons} allowEmpty ariaLabel="Gallons" />
               </Field>
             </div>
@@ -336,10 +341,11 @@ function DriveSheet({ data, onClose }: { data: AppData; onClose: () => void }) {
             {preview &&
               (usual && preview.mpg > usual * 1.5 ? (
                 <div className="small warn">
-                  That would be {preview.mpg} mpg, far above your usual {usual}, which usually means a fill-up in between wasn’t logged. Pebbles leaves this stretch out of your fill-up mpg.
+                  That would be {U.effText(preview.mpg)}, far better than your usual {U.effText(usual)}, which usually means a fill-up in between wasn’t logged. Pebbles leaves this stretch out of your
+                  fill-up numbers.
                 </div>
               ) : (
-                <div className="small good">That works out to {preview.mpg} mpg since your last fill-up.</div>
+                <div className="small good">That works out to {U.effText(preview.mpg)} since your last fill-up.</div>
               ))}
           </>
         )}

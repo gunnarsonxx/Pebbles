@@ -38,10 +38,18 @@ function sizeFactor(n: number): number {
   return 0.9;
 }
 
-export function foodPlanMonthly(h: HouseholdSettings, plan: HouseholdSettings['foodPlan'] = h.foodPlan, inflationSinceRef = 0): number {
-  const base = (h.adults || 0) * PER_PERSON.adult[plan] + (h.children || 0) * PER_PERSON.child[plan] + (h.seniors || 0) * PER_PERSON.senior[plan];
+// Canada: Canada's Food Price Report 2026 ($17,571.79 a year for a family of four, about $366 a person a month),
+// split by age the way the report's family is, and spread across the same comfort levels
+const PLAN_SCALE: Record<HouseholdSettings['foodPlan'], number> = { thrifty: 0.85, low: 0.92, moderate: 1, liberal: 1.2 };
+const PER_PERSON_CA = { adult: 400, child: 332, senior: 360 };
+
+export function foodPlanMonthly(h: HouseholdSettings, plan: HouseholdSettings['foodPlan'] = h.foodPlan, inflationSinceRef = 0, canada = false): number {
+  const per = canada
+    ? { adult: { [plan]: PER_PERSON_CA.adult * PLAN_SCALE[plan] }, child: { [plan]: PER_PERSON_CA.child * PLAN_SCALE[plan] }, senior: { [plan]: PER_PERSON_CA.senior * PLAN_SCALE[plan] } }
+    : PER_PERSON;
+  const base = (h.adults || 0) * per.adult[plan] + (h.children || 0) * per.child[plan] + (h.seniors || 0) * per.senior[plan];
   const n = householdSize(h);
-  const v = (base || PER_PERSON.adult[plan]) * sizeFactor(n) * (1 + inflationSinceRef);
+  const v = (base || per.adult[plan]) * sizeFactor(n) * (1 + inflationSinceRef);
   return round2(v);
 }
 
@@ -61,9 +69,13 @@ export function currentGasPrice(market: MarketData | null): { price: number; sou
 }
 
 export const FALLBACK_GAS_PRICE = 3.05; // Colorado regular, late 2026 ballpark; replaced by live data
+export const FALLBACK_GAS_PRICE_CA = 1.48; // Canada's national average a litre, early December 2026
 
-export function gasMonthly(h: HouseholdSettings, market: MarketData | null): number | null {
+/** Where the grocery benchmark comes from. */
+export const foodSource = (canada: boolean) => (canada ? 'Canada’s Food Price Report 2026' : FOOD_PLAN_REFERENCE.label);
+
+export function gasMonthly(h: HouseholdSettings, market: MarketData | null, canada = false): number | null {
   if (!h.vehicleMpg || !h.milesPerMonth) return null;
-  const price = currentGasPrice(market)?.price ?? FALLBACK_GAS_PRICE;
+  const price = currentGasPrice(market)?.price ?? (canada ? FALLBACK_GAS_PRICE_CA : FALLBACK_GAS_PRICE);
   return round2((h.milesPerMonth / h.vehicleMpg) * price * 1.05); // 5% cushion
 }

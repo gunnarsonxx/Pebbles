@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isCanada } from '../../core/canada';
 import { ChefHat, Fuel, Landmark, Store } from 'lucide-react';
 import { Field, Segmented, TextInput, useToast } from '../components';
 import { findKrogerStores, refreshStorePrices } from '../../data/groceryActions';
@@ -62,6 +63,16 @@ export function BankSettings({ s, set }: { s: Settings; set: SetFn }) {
 }
 
 export function GroceryPriceSettings({ s, set }: { s: Settings; set: SetFn }) {
+  if (isCanada(s.stateTax.state))
+    return (
+      <p className="small muted" style={{ margin: 0 }}>
+        Live store prices come from Kroger, which is U.S.-only. In Canada, Pebbles learns your prices from your receipts instead.
+      </p>
+    );
+  return <KrogerSettings s={s} set={set} />;
+}
+
+function KrogerSettings({ s, set }: { s: Settings; set: SetFn }) {
   const toast = useToast();
   const i = s.integrations;
   const up = (patch: Partial<Settings['integrations']>) => set((x) => ({ ...x, integrations: { ...x.integrations, ...patch } }));
@@ -231,7 +242,9 @@ export function SetupGuide({ s }: { s: Settings }) {
       cost: 'Free for normal use',
     },
   ];
-  const left = steps.filter((x) => !x.done).length;
+  // EIA gas prices and Kroger stores are U.S.-only
+  const shown = isCanada(s.stateTax.state) ? steps.filter((x) => !/EIA|Kroger/.test(x.name)) : steps;
+  const left = shown.filter((x) => !x.done).length;
   return (
     <div className="card">
       <h2 style={{ margin: '0 0 4px' }}>Set Pebbles Up for You</h2>
@@ -241,7 +254,7 @@ export function SetupGuide({ s }: { s: Settings }) {
         {left ? ` ${left} left.` : ' All set.'}
       </p>
       <div className="list">
-        {steps.map((x) => (
+        {shown.map((x) => (
           <div key={x.name} className="list-item" style={{ alignItems: 'flex-start' }}>
             <span className={x.done ? 'good strong' : 'muted'} style={{ width: 18 }}>
               {x.done ? '✓' : '○'}

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { isCanada } from '../../core/canada';
 import { Check, FileText, TriangleAlert } from 'lucide-react';
 import { Field, NumberInput, Sheet, ToggleRow, useToast } from '../components';
 import { parsePaystub, deductionsFromStub, type ParsedPaystub } from '../../core/paystub';
@@ -10,6 +11,10 @@ import { applyPaystub } from '../../data/groceryActions';
 import { linesFromFile } from '../ocr';
 import type { AppData } from '../../data/useData';
 import type { PaystubLine } from '../../core/types';
+
+// Canada uses the same slots: CPP where Social Security goes, EI where Medicare goes, provincial tax where state tax goes
+const KIND_LABEL_CA: Partial<Record<PaystubLine['kind'], string>> = { social_security: 'CPP', medicare: 'EI', state: 'Provincial Income Tax' };
+const kindLabel = (k: PaystubLine['kind'], canada: boolean) => (canada ? (KIND_LABEL_CA[k] ?? KIND_LABEL[k]) : KIND_LABEL[k]);
 
 const KIND_LABEL: Record<PaystubLine['kind'], string> = {
   federal: 'Federal Income Tax',
@@ -114,7 +119,11 @@ export function PaystubSheet({ data, onClose }: { data: AppData; onClose: () => 
                   const newest = i === sorted.length - 1;
                   const { warnings: _w, ...st } = b.stub!;
                   const rate = st.hours.find((h) => /reg/i.test(h.label) && h.rate)?.rate ?? null;
-                  const done = await applyPaystub(st, { applyDeductions: newest, recordPaycheck: true, updateBaseRate: newest && rate && Math.abs(rate - data.settings.pay.baseRate) > 0.005 ? rate : null });
+                  const done = await applyPaystub(st, {
+                    applyDeductions: newest,
+                    recordPaycheck: true,
+                    updateBaseRate: newest && rate && Math.abs(rate - data.settings.pay.baseRate) > 0.005 ? rate : null,
+                  });
                   if (newest) notes.push(...done.filter((d) => !/Recorded/.test(d)));
                 }
                 setSaving(false);
@@ -134,7 +143,12 @@ export function PaystubSheet({ data, onClose }: { data: AppData; onClose: () => 
           <div className="list">
             {batch.map((b, i) => (
               <div key={i} className="list-item" style={{ alignItems: 'flex-start', gap: 10, opacity: b.include ? 1 : 0.6 }}>
-                <button className={`check-btn${b.include ? ' on' : ''}`} disabled={!b.stub} aria-label={b.include ? 'Leave this one out' : 'Include this one'} onClick={() => setBatch(batch.map((x, j) => (j === i ? { ...x, include: !x.include } : x)))}>
+                <button
+                  className={`check-btn${b.include ? ' on' : ''}`}
+                  disabled={!b.stub}
+                  aria-label={b.include ? 'Leave this one out' : 'Include this one'}
+                  onClick={() => setBatch(batch.map((x, j) => (j === i ? { ...x, include: !x.include } : x)))}
+                >
                   {b.include && <Check size={16} />}
                 </button>
                 <button
@@ -230,7 +244,12 @@ export function PaystubSheet({ data, onClose }: { data: AppData; onClose: () => 
       />
       {!stub ? (
         <div className="col gap-l">
-          <button className="card tint" style={{ border: '1.5px dashed var(--line-2)', cursor: 'pointer', textAlign: 'center', width: '100%' }} onClick={() => fileRef.current?.click()} disabled={!!progress}>
+          <button
+            className="card tint"
+            style={{ border: '1.5px dashed var(--line-2)', cursor: 'pointer', textAlign: 'center', width: '100%' }}
+            onClick={() => fileRef.current?.click()}
+            disabled={!!progress}
+          >
             <FileText style={{ width: 28, height: 28, color: 'var(--moss)' }} />
             <div className="strong" style={{ marginTop: 6 }}>
               {progress ?? 'Choose your pay stubs'}
@@ -292,7 +311,7 @@ export function PaystubSheet({ data, onClose }: { data: AppData; onClose: () => 
                     <tr key={i} style={l.lowConfidence ? { background: 'var(--warn-soft)' } : undefined}>
                       <td>
                         {l.label}
-                        <div className="tiny muted">{KIND_LABEL[l.kind]}</div>
+                        <div className="tiny muted">{kindLabel(l.kind, isCanada(data.settings.stateTax.state))}</div>
                       </td>
                       <td className="r" style={{ width: 130 }}>
                         <NumberInput value={l.current} onChange={(v) => setLine(i, { current: v ?? 0, lowConfidence: false })} prefix="$" ariaLabel={l.label} />

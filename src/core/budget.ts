@@ -1,7 +1,8 @@
 // The paycheck plan: how each check splits into bills, essentials, savings and you.
 import { addDays, diffDays, makeDate, parts } from './dates';
 import { averageCategory, recentFullMonths } from './analytics';
-import { foodPlanMonthly, gasMonthly, inflationSinceReference, currentGasPrice, FOOD_PLAN_LABEL, FALLBACK_GAS_PRICE } from './food';
+import { foodPlanMonthly, gasMonthly, inflationSinceReference, currentGasPrice, FOOD_PLAN_LABEL, FALLBACK_GAS_PRICE, FALLBACK_GAS_PRICE_CA } from './food';
+import { isCanada, units } from './canada';
 import { floorTo, round2 } from './money';
 import { checksUntil, isMustHit, mustHitPlan, type MustHitLine } from './goalpace';
 import type { Bill, Contribution, Goal, ISODate, MarketData, Settings, Transaction } from './types';
@@ -146,41 +147,46 @@ export function estimateEssentials(
   // your driving log beats the miles and mpg you guessed in Settings
   const h = drive ? { ...settings.household, milesPerMonth: drive.milesPerMonth, vehicleMpg: drive.mpg ?? settings.household.vehicleMpg } : settings.household;
   const months = recentFullMonths(txns, asOf.slice(0, 7), 3);
-  const infl = inflationSinceReference(market);
-  const plan = foodPlanMonthly(h, h.foodPlan, infl);
-  const thrifty = foodPlanMonthly(h, 'thrifty', infl);
+  const canada = isCanada(settings.stateTax.state);
+  const u = units(settings.stateTax.state);
+  // U.S. food prices don't apply in Canada: no CPI adjustment there
+  const infl = canada ? 0 : inflationSinceReference(market);
+  const plan = foodPlanMonthly(h, h.foodPlan, infl, canada);
+  const thrifty = foodPlanMonthly(h, 'thrifty', infl, canada);
+  const floorName = canada ? 'the thrifty end of Canada’s Food Price Report' : 'the USDA Thrifty minimum';
   const actualGroceries = averageCategory(txns, ['groceries'], months);
   let groceries: number;
   let groceriesReason: string;
   if (receiptNeed && receiptNeed.monthly > 0) {
     // your usual needs-based trips from receipts, at today's prices with tax
     groceries = Math.max(receiptNeed.monthly, thrifty);
-    groceriesReason = receiptNeed.monthly >= thrifty ? receiptNeed.reason : 'Raised to the USDA Thrifty minimum so your home is always fed';
+    groceriesReason = receiptNeed.monthly >= thrifty ? receiptNeed.reason : `Raised to ${floorName} so your home is always fed`;
   } else if (actualGroceries > 0) {
     // what you really spend, nudged for food inflation, but never below the USDA thrifty floor
-    const yoy = market?.foodCpi?.yoyPct ?? 0;
+    const yoy = canada ? 0 : (market?.foodCpi?.yoyPct ?? 0);
     const adjusted = actualGroceries * (1 + Math.max(0, yoy) / 100 / 4);
     groceries = Math.max(adjusted, thrifty);
-    groceriesReason =
-      adjusted >= thrifty ? `Your ${months.length}-month average${yoy > 0 ? `, plus ${yoy.toFixed(1)}% food inflation` : ''}` : `Raised to the USDA Thrifty minimum so your home is always fed`;
+    groceriesReason = adjusted >= thrifty ? `Your ${months.length}-month average${yoy > 0 ? `, plus ${yoy.toFixed(1)}% food inflation` : ''}` : `Raised to ${floorName} so your home is always fed`;
   } else {
     groceries = plan;
-    groceriesReason = `USDA ${FOOD_PLAN_LABEL[h.foodPlan]} plan for your household`;
+    groceriesReason = canada ? `${FOOD_PLAN_LABEL[h.foodPlan]} level for your household (Canada’s Food Price Report 2026)` : `USDA ${FOOD_PLAN_LABEL[h.foodPlan]} plan for your household`;
   }
-  const gasCalc = gasMonthly(h, market);
+  const gasCalc = gasMonthly(h, market, canada);
   const actualGas = averageCategory(txns, ['gas'], months);
   let gas: number;
   let gasReason: string;
   if (gasCalc != null) {
     gas = gasCalc;
     const gp = currentGasPrice(market);
-    gasReason = `${drive ? 'Your driving log: ' : ''}${h.milesPerMonth} mi ÷ ${h.vehicleMpg} mpg × $${(gp?.price ?? FALLBACK_GAS_PRICE).toFixed(2)}/gal${gp ? '' : ' (typical Colorado price until live prices load)'}`;
+    gasReason = canada
+      ? `${drive ? 'Your driving log: ' : ''}${Math.round(h.milesPerMonth ?? 0).toLocaleString()} km at ${u.effText(h.vehicleMpg)} × $${(gp?.price ?? FALLBACK_GAS_PRICE_CA).toFixed(2)}/L${gp ? '' : ' (Canada’s average until you log a fill-up)'}`
+      : `${drive ? 'Your driving log: ' : ''}${h.milesPerMonth} mi ÷ ${h.vehicleMpg} mpg × $${(gp?.price ?? FALLBACK_GAS_PRICE).toFixed(2)}/gal${gp ? '' : ' (typical Colorado price until live prices load)'}`;
   } else if (actualGas > 0) {
     gas = actualGas;
     gasReason = `Your ${months.length}-month average`;
   } else {
     gas = 0;
-    gasReason = 'Add your car’s mpg and monthly miles in Settings';
+    gasReason = canada ? 'Add your car’s fuel use and monthly kilometres in Settings' : 'Add your car’s mpg and monthly miles in Settings';
   }
   const other = h.otherEssentialsMonthly || 0;
   const total = round2(groceries + gas + other);

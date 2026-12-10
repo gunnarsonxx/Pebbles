@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { DEFAULT_HOLIDAYS, provinceHolidays } from '../../core/holidays';
+import { applyRegion, isCanada, units } from '../../core/canada';
+import { RegionSelect } from '../RegionSelect';
 import { APP_NAME, COMMUNITY } from '../../core/edition';
 import { ArrowRight, ChevronLeft } from 'lucide-react';
 import type { AppData } from '../../data/useData';
@@ -6,7 +9,6 @@ import { Field, NumberInput, PebbleLogo, Segmented, TextInput, ToggleRow } from 
 import { saveSettings, saveGoal, newGoal } from '../../data/actions';
 import { addDays, dayOfWeek, diffDays, fmtDay, fmtShort, today } from '../../core/dates';
 import { shiftHours, upcomingPayPeriod } from '../../core/pay';
-import { STATE_NAMES } from '../../core/taxrules';
 import { statusLabel } from '../../core/tax';
 import { usd } from '../../core/money';
 import { platformKind } from '../../platform';
@@ -117,40 +119,38 @@ export function Onboarding({ data }: { data: AppData }) {
         {step === 2 && (
           <div className="col gap-l">
             <h1>Taxes</h1>
-            <p className="ink2">Pebbles estimates federal, Social Security, Medicare, state and local taxes for every paycheck, and checks online for tax changes.</p>
+            <p className="ink2">
+              {isCanada(s.stateTax.state)
+                ? 'Pebbles estimates federal and provincial income tax, CPP and EI for every paycheque.'
+                : 'Pebbles estimates federal, Social Security, Medicare, state and local taxes for every paycheck, and checks online for tax changes.'}
+            </p>
             <div className="form-grid two">
-              <Field label="State You Work In">
-                <select
-                  className="input"
-                  value={s.stateTax.state}
-                  onChange={(e) => setS({ ...s, stateTax: { ...s.stateTax, state: e.target.value, localTax: null, famliEnabled: e.target.value === 'CO' } })}
-                >
-                  {Object.entries(STATE_NAMES).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
+              <Field label="State or Province You Work In" hint={isCanada(s.stateTax.state) ? 'Quebec isn’t supported yet' : undefined}>
+                <RegionSelect value={s.stateTax.state} onChange={(code) => setS(applyRegion(s, code, DEFAULT_HOLIDAYS, provinceHolidays))} />
               </Field>
               <Field label="City">
                 <TextInput value={s.stateTax.city} onChange={(v) => setS({ ...s, stateTax: { ...s.stateTax, city: v } })} />
               </Field>
-              <Field label="ZIP Code" hint="For nearby stores and gas stations">
+              <Field label={isCanada(s.stateTax.state) ? 'Postal Code' : 'ZIP Code'} hint="For nearby stores and gas stations">
                 <TextInput value={s.integrations.zip} onChange={(v) => setS({ ...s, integrations: { ...s.integrations, zip: v.trim() } })} />
               </Field>
             </div>
-            <Field label="Filing Status on Your W-4">
-              <select className="input" value={s.filingStatus} onChange={(e) => setS({ ...s, filingStatus: e.target.value as Settings['filingStatus'] })}>
-                {(['single', 'married_joint', 'married_separate', 'head_of_household'] as const).map((f) => (
-                  <option key={f} value={f}>
-                    {statusLabel(f)}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Children Under 17 Claimed on Your W-4">
-              <NumberInput value={s.w4.childrenUnder17} onChange={(v) => setS({ ...s, w4: { ...s.w4, childrenUnder17: Math.max(0, Math.round(v ?? 0)) } })} />
-            </Field>
+            {!isCanada(s.stateTax.state) && (
+              <Field label="Filing Status on Your W-4">
+                <select className="input" value={s.filingStatus} onChange={(e) => setS({ ...s, filingStatus: e.target.value as Settings['filingStatus'] })}>
+                  {(['single', 'married_joint', 'married_separate', 'head_of_household'] as const).map((f) => (
+                    <option key={f} value={f}>
+                      {statusLabel(f)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
+            {!isCanada(s.stateTax.state) && (
+              <Field label="Children Under 17 Claimed on Your W-4">
+                <NumberInput value={s.w4.childrenUnder17} onChange={(v) => setS({ ...s, w4: { ...s.w4, childrenUnder17: Math.max(0, Math.round(v ?? 0)) } })} />
+              </Field>
+            )}
             <p className="small muted">Retirement, insurance and other deductions from your pay stub can be added later in Settings for an exact match.</p>
           </div>
         )}
@@ -167,10 +167,15 @@ export function Onboarding({ data }: { data: AppData }) {
                 <NumberInput value={s.household.children} onChange={(v) => setS({ ...s, household: { ...s.household, children: Math.max(0, Math.round(v ?? 0)) } })} />
               </Field>
               <Field label="Car Fuel Economy">
-                <NumberInput value={s.household.vehicleMpg} allowEmpty onChange={(v) => setS({ ...s, household: { ...s.household, vehicleMpg: v } })} suffix="mpg" />
+                <NumberInput
+                  value={s.household.vehicleMpg != null ? units(s.stateTax.state).eff(s.household.vehicleMpg) : null}
+                  allowEmpty
+                  onChange={(v) => setS({ ...s, household: { ...s.household, vehicleMpg: v != null && v > 0 ? units(s.stateTax.state).fromEff(v) : null } })}
+                  suffix={units(s.stateTax.state).canada ? 'L/100 km' : 'mpg'}
+                />
               </Field>
-              <Field label="Miles per Month">
-                <NumberInput value={s.household.milesPerMonth} allowEmpty onChange={(v) => setS({ ...s, household: { ...s.household, milesPerMonth: v } })} suffix="mi" />
+              <Field label={isCanada(s.stateTax.state) ? 'Kilometres per Month' : 'Miles per Month'}>
+                <NumberInput value={s.household.milesPerMonth} allowEmpty onChange={(v) => setS({ ...s, household: { ...s.household, milesPerMonth: v } })} suffix={units(s.stateTax.state).dist} />
               </Field>
             </div>
             <Field label="Grocery Comfort Level">

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { store } from '../../data/store';
+import { units } from '../../core/canada';
 import { EyeOff, Fuel, House, ImageUp, LocateFixed, MapPin, Pencil, RefreshCw } from 'lucide-react';
 import type { AppData } from '../../data/useData';
 import type { GoTo } from '../App';
@@ -116,9 +118,13 @@ export function GasView({ data, go }: { data: AppData; go: GoTo }) {
   const priced = stations.filter((s) => s.price != null).sort((a, b) => (a.price as number) - (b.price as number));
   const nearest = stations[0] ?? null;
   const cheapest = priced[0] ?? null;
-  const tank = 12;
-  const mpg = data.settings.household.vehicleMpg ?? 25;
-  const gain = cheapest && nearest && cheapest.id !== nearest.id && nearest.price != null ? worthTheDrive(cheapest, nearest, tank, mpg) : null;
+  const u = units(data.settings.stateTax.state);
+  // a fill-up's worth of fuel, and distances in your units (stations are found in miles)
+  const tank = u.canada ? 50 : 12;
+  const mpg = data.settings.household.vehicleMpg ?? (u.canada ? 10.6 : 25);
+  const inUnits = (st: typeof cheapest) => (st && u.canada ? { ...st, miles: Math.round(st.miles * 1.609344 * 10) / 10 } : st);
+  const gain = cheapest && nearest && cheapest.id !== nearest.id && nearest.price != null ? worthTheDrive(inUnits(cheapest)!, inUnits(nearest)!, tank, mpg) : null;
+  const dist = (m: number) => `${u.canada ? Math.round(m * 1.609344 * 10) / 10 : m} ${u.dist}`;
   const avg = currentGasPrice(data.market);
   // what you last paid: a fill-up you logged (gas stations rarely give receipts), or a price you entered or scanned
   const lastFill = data.drives.find((d) => d.perGallon);
@@ -289,12 +295,12 @@ export function GasView({ data, go }: { data: AppData; go: GoTo }) {
             <div className="card tint" style={{ padding: 12, marginBottom: 10 }}>
               <div className="strong small">
                 Cheapest{cheapest.priceSource === 'estimate' ? ' (estimated)' : ''}: {cheapest.name} {cheapest.priceSource === 'estimate' ? '~' : ''}
-                {ppg(cheapest.price as number)} · {cheapest.miles} mi
+                {ppg(cheapest.price as number)} · {dist(cheapest.miles)}
               </div>
               {gain != null && (
                 <div className="tiny ink2">
                   {gain > 0.5
-                    ? `Worth the drive: about ${usd(gain)} less on a ${tank}-gallon fill-up than ${nearest!.name}, after the gas to get there.`
+                    ? `Worth the drive: about ${usd(gain)} less on a ${tank}-${u.fuelWord} fill-up than ${nearest!.name}, after the gas to get there.`
                     : `Not worth a detour from ${nearest!.name}: the drive costs about what you’d save.`}
                 </div>
               )}
@@ -313,7 +319,8 @@ export function GasView({ data, go }: { data: AppData; go: GoTo }) {
                   <div className="grow" style={{ minWidth: 0 }}>
                     <div className="strong small ellipsis">{s.name}</div>
                     <div className="tiny muted ellipsis">
-                      {s.miles} mi{s.address ? ` · ${s.address}` : ''}
+                      {dist(s.miles)}
+                      {s.address ? ` · ${s.address}` : ''}
                       {s.priceDate
                         ? ` · ${s.priceSource === 'receipt' ? 'your receipt' : s.priceSource === 'manual' ? 'you logged' : s.priceSource === 'screenshot' ? 'from screenshot' : 'posted'} ${fmtShort(s.priceDate)}`
                         : s.priceSource === 'estimate'
@@ -386,7 +393,10 @@ function PriceSheet({ station, fromMaps, current, onClose }: { station: Station;
         </>
       }
     >
-      <Field label="Regular, per Gallon" hint={fromMaps ? 'Type the price Google Maps showed. It’s saved for this station and used in your gas budget.' : 'What the sign says today'}>
+      <Field
+        label={`Regular, per ${units(getSettingsRegion()).canada ? 'Litre' : 'Gallon'}`}
+        hint={fromMaps ? 'Type the price Google Maps showed. It’s saved for this station and used in your gas budget.' : 'What the sign says today'}
+      >
         <NumberInput value={v} onChange={setV} prefix="$" allowEmpty autoFocus placeholder={current ? current.toFixed(3) : '3.299'} />
       </Field>
       <button
@@ -403,4 +413,9 @@ function PriceSheet({ station, fromMaps, current, onClose }: { station: Station;
       </button>
     </Sheet>
   );
+}
+
+/** Where you live, for units in sheets that don't get the app's data. */
+function getSettingsRegion(): string {
+  return store.get('settings', 'settings')?.stateTax.state ?? 'CO';
 }

@@ -1,4 +1,5 @@
 import { CalendarDays, ChevronLeft, ChevronRight, Settings as SettingsIcon } from 'lucide-react';
+import { isCanada } from '../../core/canada';
 import type { AppData } from '../../data/useData';
 import type { GoTo } from '../App';
 import { SplitBar } from '../charts';
@@ -163,7 +164,8 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
                 <div className="strong">Groceries</div>
                 <div className="tiny muted">{essentials.groceriesReason}</div>
                 <div className="tiny muted">
-                  USDA {FOOD_PLAN_LABEL[data.settings.household.foodPlan]} plan: {usd(essentials.groceriesPlan, true)}
+                  {isCanada(data.settings.stateTax.state) ? 'Canada’s Food Price Report' : 'USDA'} {FOOD_PLAN_LABEL[data.settings.household.foodPlan]}{' '}
+                  {isCanada(data.settings.stateTax.state) ? 'level' : 'plan'}: {usd(essentials.groceriesPlan, true)}
                   {essentials.groceriesActualAvg > 0 && ` · you average ${usd(essentials.groceriesActualAvg, true)}`}
                 </div>
               </div>

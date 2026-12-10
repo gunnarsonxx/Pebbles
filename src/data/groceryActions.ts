@@ -16,7 +16,8 @@ import { fetchFeed } from './actions';
 import { newerVersion } from '../core/taxrules';
 import { krogerStoresOf, normalizeSettings } from '../core/defaults';
 import { addDays, today } from '../core/dates';
-import { HOLIDAYS } from '../core/holidays';
+import { HOLIDAYS, holidaysFor } from '../core/holidays';
+import { isCanada } from '../core/canada';
 import { afterReceipt } from './pantryActions';
 import type { GroceryDept, Paystub, Receipt, ReceiptItem } from '../core/types';
 
@@ -118,13 +119,16 @@ export async function applyPaystub(stub: Omit<Paystub, 'id' | 'createdAt'>, opts
   const holLine = stub.hours.find((h) => /HOLIDAY|\bHOL\b/i.test(h.label) && h.amount > 0);
   if (holLine && stub.periodStart && stub.periodEnd) {
     const s0 = normalizeSettings(store.get('settings', 'settings'));
-    const found = HOLIDAYS.filter((h) => {
-      for (const y of [Number(stub.periodStart!.slice(0, 4)), Number(stub.periodEnd!.slice(0, 4))]) {
-        const d = h.date(y);
-        if (d >= addDays(stub.periodStart!, -1) && d <= stub.periodEnd!) return true;
-      }
-      return false;
-    }).map((h) => h.id);
+    const canada = isCanada(s0.stateTax.state);
+    const found = holidaysFor(canada)
+      .filter((h) => {
+        for (const y of [Number(stub.periodStart!.slice(0, 4)), Number(stub.periodEnd!.slice(0, 4))]) {
+          const d = h.date(y);
+          if (d >= addDays(stub.periodStart!, -1) && d <= stub.periodEnd!) return true;
+        }
+        return false;
+      })
+      .map((h) => h.id);
     const ratio = holLine.rate && s0.pay.baseRate ? holLine.rate / s0.pay.baseRate : null;
     if (found.length) {
       await saveSettings((s) => ({

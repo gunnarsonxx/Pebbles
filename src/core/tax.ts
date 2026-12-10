@@ -7,6 +7,7 @@
 import { round2 } from './money';
 import { STATE_NAMES, type Bracket, type TaxYearRules } from './taxrules';
 import { STATE_APPROX_RATE } from './regions';
+import { canadaCheque, isCanada, PROVINCES } from './canada';
 import type { PayrollDeduction, Settings } from './types';
 
 export const PERIODS_PER_YEAR = 26;
@@ -104,7 +105,44 @@ export function statusLabel(s: Settings['filingStatus']): string {
   }[s];
 }
 
+/** Canada: federal and provincial income tax, CPP (with CPP2) and EI, in the same lines the U.S. version fills. */
+function canadaWithholding(gross: number, settings: Settings, ytd: YtdInfo): WithholdingResult {
+  const { pre, post } = computeDeductions(gross, settings.deductions);
+  const preIncome = pre.reduce((s, d) => s + d.amount, 0);
+  const taxable = Math.max(0, round2(gross - preIncome));
+  const prov = settings.stateTax.state.toUpperCase();
+  const c = canadaCheque({ gross, taxable, ytdWages: ytd.ficaWages, province: prov, extraTax: settings.w4.extraWithholding || 0 });
+  const pct = (r: number) => `${(r * 100).toFixed((r * 100) % 1 ? 2 : 0).replace(/\.?0+$/, '')}%`;
+  const taxes: TaxLine[] = [
+    { key: 'federal', label: 'Federal Income Tax', amount: c.federal, detail: `${pct(c.fedRate)} bracket · basic TD1 claim` },
+    {
+      key: 'state',
+      label: `${PROVINCES[prov] ?? prov} Income Tax`,
+      amount: c.provincial,
+      detail: `${pct(c.provRate)} bracket${c.provExtras.length ? ` · incl. ${c.provExtras.join(', ')}` : ''}`,
+    },
+    { key: 'social_security', label: 'CPP', amount: round2(c.cpp + c.cpp2), detail: c.cpp2 > 0 ? `5.95% + CPP2 ${round2(c.cpp2).toFixed(2)}` : '5.95% (Canada Pension Plan)' },
+    { key: 'medicare', label: 'EI', amount: c.ei, detail: '1.63% (Employment Insurance)' },
+  ];
+  const totalTaxes = round2(taxes.reduce((s, t) => s + t.amount, 0));
+  const totalDeductions = round2([...pre, ...post].reduce((s, d) => s + d.amount, 0));
+  return {
+    gross: round2(gross),
+    preTax: pre,
+    postTax: post,
+    federalTaxable: taxable,
+    ficaWages: round2(gross),
+    stateTaxable: taxable,
+    taxes,
+    totalTaxes,
+    totalDeductions,
+    net: round2(gross - totalTaxes - totalDeductions),
+    warnings: [],
+  };
+}
+
 export function computeWithholding(gross: number, settings: Settings, rules: TaxYearRules, ytd: YtdInfo = { ficaWages: 0 }): WithholdingResult {
+  if (isCanada(settings.stateTax.state)) return canadaWithholding(gross, settings, ytd);
   const warnings: string[] = [];
   const { pre, post } = computeDeductions(gross, settings.deductions);
   const preIncome = pre.reduce((s, d) => s + d.amount, 0);
@@ -188,7 +226,8 @@ export function computeWithholding(gross: number, settings: Settings, rules: Tax
  */
 export function overtimeDeductionEstimate(otPremiumAnnual: number, annualGross: number, settings: Settings, rules: TaxYearRules): { deduction: number; taxSaved: number } {
   const od = rules.federal.overtimeDeduction;
-  if (!od || otPremiumAnnual <= 0) return { deduction: 0, taxSaved: 0 };
+  // a U.S. federal deduction: nothing like it in Canada
+  if (!od || otPremiumAnnual <= 0 || isCanada(settings.stateTax.state)) return { deduction: 0, taxSaved: 0 };
   const joint = settings.filingStatus === 'married_joint';
   const cap = joint ? od.maxJoint : od.max;
   const start = joint ? od.phaseOutStartJoint : od.phaseOutStart;

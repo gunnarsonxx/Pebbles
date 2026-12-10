@@ -106,6 +106,25 @@ export const ACCOUNT_ORDER = [
   { step: 'Taxable Brokerage', detail: 'Low-cost index funds for anything beyond that, and for retiring before 59½.' },
 ];
 
+/** The same idea with Canadian accounts. */
+export const ACCOUNT_ORDER_CA = [
+  { step: 'Starter Emergency Fund', detail: 'About one month of expenses in a high-interest savings account (your Bedrock fund).' },
+  { step: 'Full Employer RRSP or Pension Match', detail: 'Contribute at least enough to get every dollar your employer matches. It’s an instant 50–100% return.' },
+  { step: 'Pay Off High-Interest Debt', detail: 'Credit cards and anything above roughly 7–8% interest.' },
+  { step: 'Full Emergency Fund', detail: '3–6 months of expenses.' },
+  { step: 'TFSA', detail: 'Grows and comes out tax-free, and unused room carries forward. A great fit while your tax bracket is low.' },
+  { step: 'FHSA (If You’re Saving for a First Home)', detail: 'Up to $8,000 a year: deductible going in and tax-free coming out for the home.' },
+  { step: 'More RRSP', detail: 'Work toward 15% of gross pay. Worth the most in a higher tax bracket, and the refund can go into your TFSA.' },
+  { step: 'Non-Registered Investing', detail: 'Low-cost index ETFs for anything beyond that.' },
+];
+
+export const SIMPLE_PORTFOLIO_CA = [
+  { name: 'All-in-One ETF', detail: 'One ETF that holds Canadian, U.S. and international stocks (and bonds, if you want them) and rebalances itself. The simplest good choice.' },
+  { name: 'Keep Costs Low', detail: 'Fees around 0.2% are easy to find. Fees compound against you just like returns compound for you.' },
+  { name: 'Use Your Room', detail: 'TFSA first while your income is modest, RRSP as it grows. Your Notice of Assessment shows your RRSP room.' },
+  { name: 'Stay the Course', detail: 'Keep investing every paycheque through ups and downs. Time in the market beats timing the market.' },
+];
+
 export const SIMPLE_PORTFOLIO = [
   { name: 'Target-Date Index Fund', detail: 'One fund that holds everything and gets more conservative as you near the date. The simplest good choice.' },
   { name: 'Or a "Three-Fund Portfolio"', detail: 'U.S. total stock market + international stock + U.S. bonds, in proportions you rebalance once a year.' },

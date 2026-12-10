@@ -5,12 +5,29 @@ import type { AppData } from '../../data/useData';
 import { Field, NumberInput, Progress, Sheet } from '../components';
 import { saveSettings } from '../../data/actions';
 import { monthlyBillsTotal } from '../../core/budget';
-import { ACCOUNT_ORDER, SIMPLE_PORTFOLIO, firePlan, yearsToFiFromSavingsRate } from '../../core/fire';
+import { ACCOUNT_ORDER as ORDER_US, ACCOUNT_ORDER_CA, SIMPLE_PORTFOLIO as PORTFOLIO_US, SIMPLE_PORTFOLIO_CA, firePlan, yearsToFiFromSavingsRate } from '../../core/fire';
+import { isCanada } from '../../core/canada';
+import { store } from '../../data/store';
 import { usd } from '../../core/money';
 import type { FireSettings } from '../../core/types';
 
 /** Retirement planning, one answer at a time: where you'll land, your next step, then details on demand. */
+// U.S. accounts (401(k), IRA) or Canadian ones (RRSP, TFSA), by where you live
+const canadaNow = () => isCanada(store.get('settings', 'settings')?.stateTax.state);
+const words = () =>
+  canadaNow()
+    ? {
+        workplan: 'RRSP or pension',
+        accounts: 'an RRSP, TFSA or pension',
+        invested: 'RRSP, TFSA, pension and other investing combined',
+        match: 'Employer RRSP or Pension Match',
+        other: 'TFSA, FHSA, non-registered',
+      }
+    : { workplan: '401(k)', accounts: 'a 401(k) or IRA', invested: '401(k), IRA and brokerage combined', match: 'Employer 401(k) Match', other: 'Roth IRA, brokerage' };
+
 export function RetirementView({ data }: { data: AppData }) {
+  const ACCOUNT_ORDER = isCanada(data.settings.stateTax.state) ? ACCOUNT_ORDER_CA : ORDER_US;
+  const SIMPLE_PORTFOLIO = isCanada(data.settings.stateTax.state) ? SIMPLE_PORTFOLIO_CA : PORTFOLIO_US;
   const f = data.settings.fire;
   const [editing, setEditing] = useState(false);
   const perMonth = (perCheck: number) => (perCheck * 26) / 12;
@@ -70,7 +87,7 @@ export function RetirementView({ data }: { data: AppData }) {
         </div>
         <p className="small ink2" style={{ margin: '8px 0 0' }}>
           {empty
-            ? `Tap “Your numbers” to add your age and anything you already have in a 401(k) or IRA. To cover today’s ${usd(annualSpending / 12, true)} a month, you’d want about ${usd(plan.fi, true)} invested.`
+            ? `Tap “Your numbers” to add your age and anything you already have in ${words().accounts}. To cover today’s ${usd(annualSpending / 12, true)} a month, you’d want about ${usd(plan.fi, true)} invested.`
             : plan.fiAge == null
               ? `With ${usd(monthlyInvest, true)} a month going in, savings won’t reach ${usd(plan.fi, true)}. Your next step below is the best way to change that.`
               : `You’ll need about ${usd(plan.fi, true)} invested to cover ${usd(annualSpending / 12, true)} a month for life. You’re ${Math.round(plan.progress * 100)}% of the way there.`}
@@ -217,14 +234,14 @@ function NumbersSheet({ f, lifestyle, onClose }: { f: FireSettings; lifestyle: n
             <NumberInput value={v.retireAge} onChange={(x) => up({ retireAge: Math.round(x ?? 60) })} />
           </Field>
         </div>
-        <Field label="Invested Today" hint={`401(k), IRA and brokerage combined. Not your ${COMMUNITY ? 'savings account' : 'Marcus savings'}.`}>
+        <Field label="Invested Today" hint={`${words().invested}. Not your ${COMMUNITY ? 'savings account' : 'Marcus savings'}.`}>
           <NumberInput value={v.invested} onChange={(x) => up({ invested: x ?? 0 })} prefix="$" />
         </Field>
         <div className="form-grid two">
-          <Field label="Employer 401(k) Match" hint="% of your pay">
+          <Field label={words().match} hint="% of your pay">
             <NumberInput value={v.matchPct} onChange={(x) => up({ matchPct: x ?? 0 })} suffix="%" />
           </Field>
-          <Field label="Other Investing" hint="Roth IRA, brokerage">
+          <Field label="Other Investing" hint={words().other}>
             <NumberInput value={v.extraMonthly} onChange={(x) => up({ extraMonthly: x ?? 0 })} prefix="$" suffix="/mo" />
           </Field>
         </div>
@@ -244,7 +261,7 @@ function NumbersSheet({ f, lifestyle, onClose }: { f: FireSettings; lifestyle: n
             </Field>
           </div>
         </Disclosure>
-        <p className="tiny muted">Your 401(k) contributions come from your paycheck deductions. Upload a pay stub to fill them in.</p>
+        <p className="tiny muted">Your {words().workplan} contributions come from your paycheck deductions. Upload a pay stub to fill them in.</p>
       </div>
     </Sheet>
   );
