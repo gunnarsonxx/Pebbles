@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { openGuide } from '../Guide';
 import QRCode from 'qrcode';
 import {
   CalendarClock,
@@ -18,6 +19,7 @@ import {
   Unlink,
   Upload,
   Wallet,
+  BookOpenCheck,
 } from 'lucide-react';
 import type { AppData } from '../../data/useData';
 import { useSync } from '../../data/useData';
@@ -72,6 +74,16 @@ export function SettingsScreen({ data, section, open }: { data: AppData; section
   if (!section || !SETTINGS_SECTIONS.some((x) => x.id === section)) {
     return (
       <div className="col" style={{ gap: 14, maxWidth: 720 }}>
+        <button className="card row gap" style={{ textAlign: 'left', color: 'inherit', alignItems: 'center' }} onClick={openGuide}>
+          <span className="list-icon" style={{ width: 38, height: 38, background: 'var(--moss)', color: 'var(--on-moss)' }}>
+            <BookOpenCheck />
+          </span>
+          <div className="grow">
+            <div className="strong">Full Setup Guide</div>
+            <div className="tiny muted">Every part of Pebbles, step by step, and how to get the most out of it</div>
+          </div>
+          <ChevronRight size={18} className="muted" />
+        </button>
         <div className="card" style={{ padding: 6 }}>
           <div className="list">
             {SETTINGS_SECTIONS.map((x) => (
@@ -297,7 +309,7 @@ function TaxSection({ data, set }: { data: AppData; set: (f: (s: Settings) => Se
           <Field label="City">
             <TextInput value={st.city} onChange={(v) => set((x) => ({ ...x, stateTax: { ...x.stateTax, city: v } }))} />
           </Field>
-          <Field label="Extra Tax per Paycheque" hint="If you asked for more on your TD1 (additional tax)">
+          <Field label="Extra Tax per Paycheck" hint="If you asked for more on your TD1 (additional tax)">
             <NumberInput value={s.w4.extraWithholding} onChange={(v) => set((x) => ({ ...x, w4: { ...x.w4, extraWithholding: v ?? 0 } }))} prefix="$" />
           </Field>
         </div>
@@ -305,7 +317,7 @@ function TaxSection({ data, set }: { data: AppData; set: (f: (s: Settings) => Se
           <div className="strong">Canadian tax tables · 2026 (built in)</div>
           <p className="tiny ink2" style={{ margin: '6px 0 0' }}>
             Federal and {PROVINCES[st.state.toUpperCase()]} income tax on the basic TD1 claim, CPP (5.95%, and CPP2 above $74,600) and EI (1.63%), worked out the way the CRA’s payroll formulas do.
-            Ontario includes its surtax and Health Premium; B.C. its tax reduction. Upload a pay stub and Pebbles learns any gap between this and your real cheques.
+            Ontario includes its surtax and Health Premium; B.C. its tax reduction. Upload a pay stub and Pebbles learns any gap between this and your real checks.
           </p>
         </div>
       </Section>
@@ -541,7 +553,7 @@ function HouseholdSection({ s, set }: { s: Settings; set: (f: (s: Settings) => S
             suffix={u.canada ? 'L/100 km' : 'mpg'}
           />
         </Field>
-        <Field label={u.canada ? 'Kilometres Driven per Month' : 'Miles Driven per Month'} hint="Commute + errands">
+        <Field label={u.canada ? 'Kilometers Driven per Month' : 'Miles Driven per Month'} hint="Commute + errands">
           <NumberInput value={h.milesPerMonth} allowEmpty onChange={(v) => up({ milesPerMonth: v })} suffix={u.dist} />
         </Field>
       </div>
@@ -689,6 +701,9 @@ function DataSection() {
     <Section title="Backup">
       <button className="btn small" style={{ alignSelf: 'flex-start' }} onClick={() => void saveSettings((x) => ({ ...x, tourDone: false }))}>
         Show the Tour Again
+      </button>
+      <button className="btn small" style={{ alignSelf: 'flex-start' }} onClick={openGuide}>
+        Open the Full Setup Guide
       </button>
       <p className="small ink2">Your computer keeps automatic daily backups. You can also save a copy anywhere you like.</p>
       <div className="row wrap">

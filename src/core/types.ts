@@ -130,6 +130,7 @@ export interface Settings {
   id: 'settings';
   onboarded: boolean;
   tourDone?: boolean; // false = show the look-around tour (set when setup finishes)
+  guideDone?: string[]; // full setup guide steps you ticked off yourself
   name: string;
   filingStatus: FilingStatus;
   w4: W4Settings;

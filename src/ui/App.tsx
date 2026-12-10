@@ -1,4 +1,5 @@
 import { BillAmountPrompt } from './BillPrompt';
+import { GuideSheet } from './Guide';
 import { useEffect, useState } from 'react';
 import { CalendarDays, Gem, House, Moon, PieChart, Settings as SettingsIcon, ShoppingBasket, ChevronLeft, Sun } from 'lucide-react';
 import { saveSettings } from '../data/actions';
@@ -108,6 +109,18 @@ export function App() {
     [tab, prevTab, subs.settings],
   );
 
+  // the full setup guide: opened from Settings or the tour; Take Me There leaves a way back to it
+  const [guide, setGuide] = useState(false);
+  const [guideBack, setGuideBack] = useState(false);
+  useEffect(() => {
+    const open = () => {
+      setGuide(true);
+      setGuideBack(false);
+    };
+    window.addEventListener('pebbles:guide', open);
+    return () => window.removeEventListener('pebbles:guide', open);
+  }, []);
+
   // the car reminder: tapping it opens Groceries > Gas with the log open
   useEffect(
     () =>
@@ -157,6 +170,27 @@ export function App() {
     <ToastProvider>
       <BillAmountPrompt data={data} />
       {data.settings.tourDone === false && <Tour tab={tab} go={(t, sub) => go(t, sub)} />}
+      {guide && (
+        <GuideSheet
+          data={data}
+          onClose={() => setGuide(false)}
+          go={(w) => {
+            setGuide(false);
+            setGuideBack(true);
+            go(w.tab, w.sub);
+          }}
+        />
+      )}
+      {guideBack && !guide && (
+        <div className="guide-back">
+          <button className="btn small primary" onClick={() => setGuide(true)}>
+            Back to Guide
+          </button>
+          <button className="icon-btn" aria-label="Close" onClick={() => setGuideBack(false)}>
+            ×
+          </button>
+        </div>
+      )}
       <div className="app">
         <nav className="sidebar" aria-label="Main">
           <div className="brand">

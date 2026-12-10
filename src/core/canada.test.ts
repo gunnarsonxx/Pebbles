@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { canadaCheque, canadaYearTax, federalBpa, isCanada, ontarioHealthPremium, provincialTax } from './canada';
 
-describe('Canadian paycheques (2026)', () => {
+describe('Canadian paychecks (2026)', () => {
   it('province codes are Canada, state codes are not', () => {
     expect(isCanada('ON')).toBe(true);
     expect(isCanada('bc')).toBe(true);

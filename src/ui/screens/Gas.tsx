@@ -394,7 +394,7 @@ function PriceSheet({ station, fromMaps, current, onClose }: { station: Station;
       }
     >
       <Field
-        label={`Regular, per ${units(getSettingsRegion()).canada ? 'Litre' : 'Gallon'}`}
+        label={`Regular, per ${units(getSettingsRegion()).canada ? 'Liter' : 'Gallon'}`}
         hint={fromMaps ? 'Type the price Google Maps showed. It’s saved for this station and used in your gas budget.' : 'What the sign says today'}
       >
         <NumberInput value={v} onChange={setV} prefix="$" allowEmpty autoFocus placeholder={current ? current.toFixed(3) : '3.299'} />

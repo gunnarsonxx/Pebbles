@@ -8,13 +8,19 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: 8,
+    date: '2026-12-10',
+    title: 'Full Setup Guide',
+    items: ['Settings → Full Setup Guide: every part of Pebbles, step by step, with Take Me There buttons. Steps tick themselves off as you set things up.'],
+  },
+  {
     id: 7,
     date: '2026-12-10',
     title: 'Pebbles works in Canada',
     items: [
-      'Pick your province or territory (Settings → Taxes; Quebec isn’t supported yet). Paycheques then estimate federal and provincial tax, CPP and EI on 2026 tables, with Ontario’s surtax and Health Premium and B.C.’s tax reduction.',
+      'Pick your province or territory (Settings → Taxes; Quebec isn’t supported yet). Paychecks then estimate federal and provincial tax, CPP and EI on 2026 tables, with Ontario’s surtax and Health Premium and B.C.’s tax reduction.',
       'Your province’s overtime rules and statutory holidays, a Canadian tax refund estimate, and pay stubs that read CPP, EI and provincial tax.',
-      'Kilometres, litres and L/100 km for your car; groceries benchmarked on Canada’s Food Price Report; RRSP, TFSA and FHSA on the Retirement tab; Canadian banks through Plaid.',
+      'Kilometers, liters and L/100 km for your car; groceries benchmarked on Canada’s Food Price Report; RRSP, TFSA and FHSA on the Retirement tab; Canadian banks through Plaid.',
     ],
   },
   {

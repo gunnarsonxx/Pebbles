@@ -122,7 +122,7 @@ export const SIMPLE_PORTFOLIO_CA = [
   { name: 'All-in-One ETF', detail: 'One ETF that holds Canadian, U.S. and international stocks (and bonds, if you want them) and rebalances itself. The simplest good choice.' },
   { name: 'Keep Costs Low', detail: 'Fees around 0.2% are easy to find. Fees compound against you just like returns compound for you.' },
   { name: 'Use Your Room', detail: 'TFSA first while your income is modest, RRSP as it grows. Your Notice of Assessment shows your RRSP room.' },
-  { name: 'Stay the Course', detail: 'Keep investing every paycheque through ups and downs. Time in the market beats timing the market.' },
+  { name: 'Stay the Course', detail: 'Keep investing every paycheck through ups and downs. Time in the market beats timing the market.' },
 ];
 
 export const SIMPLE_PORTFOLIO = [

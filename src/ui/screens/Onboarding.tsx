@@ -121,7 +121,7 @@ export function Onboarding({ data }: { data: AppData }) {
             <h1>Taxes</h1>
             <p className="ink2">
               {isCanada(s.stateTax.state)
-                ? 'Pebbles estimates federal and provincial income tax, CPP and EI for every paycheque.'
+                ? 'Pebbles estimates federal and provincial income tax, CPP and EI for every paycheck.'
                 : 'Pebbles estimates federal, Social Security, Medicare, state and local taxes for every paycheck, and checks online for tax changes.'}
             </p>
             <div className="form-grid two">
@@ -174,7 +174,7 @@ export function Onboarding({ data }: { data: AppData }) {
                   suffix={units(s.stateTax.state).canada ? 'L/100 km' : 'mpg'}
                 />
               </Field>
-              <Field label={isCanada(s.stateTax.state) ? 'Kilometres per Month' : 'Miles per Month'}>
+              <Field label={isCanada(s.stateTax.state) ? 'Kilometers per Month' : 'Miles per Month'}>
                 <NumberInput value={s.household.milesPerMonth} allowEmpty onChange={(v) => setS({ ...s, household: { ...s.household, milesPerMonth: v } })} suffix={units(s.stateTax.state).dist} />
               </Field>
             </div>

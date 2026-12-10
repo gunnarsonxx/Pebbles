@@ -186,7 +186,7 @@ export function estimateEssentials(
     gasReason = `Your ${months.length}-month average`;
   } else {
     gas = 0;
-    gasReason = canada ? 'Add your car’s fuel use and monthly kilometres in Settings' : 'Add your car’s mpg and monthly miles in Settings';
+    gasReason = canada ? 'Add your car’s fuel use and monthly kilometers in Settings' : 'Add your car’s mpg and monthly miles in Settings';
   }
   const other = h.otherEssentialsMonthly || 0;
   const total = round2(groceries + gas + other);

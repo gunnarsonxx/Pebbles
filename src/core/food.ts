@@ -69,7 +69,7 @@ export function currentGasPrice(market: MarketData | null): { price: number; sou
 }
 
 export const FALLBACK_GAS_PRICE = 3.05; // Colorado regular, late 2026 ballpark; replaced by live data
-export const FALLBACK_GAS_PRICE_CA = 1.48; // Canada's national average a litre, early December 2026
+export const FALLBACK_GAS_PRICE_CA = 1.48; // Canada's national average a liter, early December 2026
 
 /** Where the grocery benchmark comes from. */
 export const foodSource = (canada: boolean) => (canada ? 'Canada’s Food Price Report 2026' : FOOD_PLAN_REFERENCE.label);

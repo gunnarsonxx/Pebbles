@@ -1,5 +1,6 @@
 // A short, hands-on look around for new users: each step lights up a tab to tap, then explains what's there.
 import { useEffect, useState } from 'react';
+import { openGuide } from './Guide';
 import { saveSettings } from '../data/actions';
 import { COMMUNITY } from '../core/edition';
 import { CalendarDays, Gem, House, PieChart, Settings, ShoppingBasket, Sprout, type LucideIcon } from 'lucide-react';
@@ -78,7 +79,7 @@ const STEPS: Step[] = [
     title: 'You’re all set',
     icon: Sprout,
     color: 'var(--moss)',
-    body: 'A good first pebble: tap your work days on the Pay tab, or upload a pay stub. Your pile grows from there. You can replay this tour from Settings → Updates & Backup.',
+    body: 'A good first pebble: tap your work days on the Pay tab, or upload a pay stub. Want the full picture? The Full Setup Guide walks through every part, step by step (Settings, any time).',
   },
 ];
 
@@ -136,9 +137,20 @@ export function Tour({ tab, go }: { tab: string; go: (t: Tab, sub?: string) => v
           Back
         </button>
         {last ? (
-          <button className="btn primary small" onClick={finish}>
-            Let’s Go
-          </button>
+          <span className="row gap-s">
+            <button
+              className="btn small"
+              onClick={() => {
+                finish();
+                openGuide();
+              }}
+            >
+              Full Guide
+            </button>
+            <button className="btn primary small" onClick={finish}>
+              Let’s Go
+            </button>
+          </span>
         ) : step.tab && tab !== step.tab ? (
           <button className="btn primary small" onClick={() => go(step.tab as Tab, step.sub)}>
             {step.tab === 'settings' ? 'Open Settings' : `Tap ${step.label}`}

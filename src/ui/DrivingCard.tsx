@@ -12,7 +12,7 @@ import { updateTransaction } from '../data/actions';
 import type { AppData } from '../data/useData';
 import type { DriveEntry } from '../core/types';
 
-// miles or kilometres, gallons or litres: set from where you live each time the card renders (its sheets render under it)
+// miles or kilometers, gallons or liters: set from where you live each time the card renders (its sheets render under it)
 let U: Units = units('CO');
 const mi = (n: number) => `${Math.round(n).toLocaleString()} ${U.dist}`;
 
@@ -251,7 +251,7 @@ function DriveSheet({ data, onClose }: { data: AppData; onClose: () => void }) {
       }
     >
       <div className="col gap-l">
-        <Field label="Odometer" hint={last ? `Last time: ${mi(last.odometer)} on ${fmtShort(last.date)}` : `The total ${U.canada ? 'kilometres' : 'miles'} on your dash`}>
+        <Field label="Odometer" hint={last ? `Last time: ${mi(last.odometer)} on ${fmtShort(last.date)}` : `The total ${U.canada ? 'kilometers' : 'miles'} on your dash`}>
           <NumberInput value={odo} onChange={setOdo} allowEmpty suffix="mi" autoFocus ariaLabel="Odometer" />
         </Field>
         {since != null && since >= 0 && <div className="small ink2">{mi(since)} since your last reading.</div>}
@@ -275,7 +275,7 @@ function DriveSheet({ data, onClose }: { data: AppData; onClose: () => void }) {
         )}
         <ToggleRow
           title="I Missed Logging a Trip Before This"
-          hint={`The ${U.canada ? 'kilometres' : 'miles'} still count. Your dash reading below counts as this drive’s only, not spread over the trips you didn’t log.`}
+          hint={`The ${U.canada ? 'kilometers' : 'miles'} still count. Your dash reading below counts as this drive’s only, not spread over the trips you didn’t log.`}
           on={isMissed}
           onChange={setMissed}
         />
@@ -329,10 +329,10 @@ function DriveSheet({ data, onClose }: { data: AppData; onClose: () => void }) {
               <Field label="Total Paid" hint={usedTxn ? 'From your bank; change it to just the gas if you bought other things too' : undefined}>
                 <NumberInput value={total} onChange={setTotal} allowEmpty prefix="$" money ariaLabel="Total paid" />
               </Field>
-              <Field label={`Price per ${U.canada ? 'Litre' : 'Gallon'}`}>
+              <Field label={`Price per ${U.canada ? 'Liter' : 'Gallon'}`}>
                 <NumberInput value={ppg} onChange={setPpg} allowEmpty prefix="$" ariaLabel="Price per gallon" />
               </Field>
-              <Field label={U.canada ? 'Litres' : 'Gallons'} hint={gallons == null && gal ? `About ${gal} ${U.fuel}` : undefined}>
+              <Field label={U.canada ? 'Liters' : 'Gallons'} hint={gallons == null && gal ? `About ${gal} ${U.fuel}` : undefined}>
                 <NumberInput value={gallons} onChange={setGallons} allowEmpty ariaLabel="Gallons" />
               </Field>
             </div>

@@ -1,6 +1,6 @@
 // Canada (outside Quebec): payroll deductions the way the CRA's payroll formulas (T4127) work, simplified to a
-// biweekly paycheque: federal and provincial income tax on annualized pay, less the basic credits (personal
-// amount, CPP, EI, Canada employment amount); CPP, CPP2 and EI on the cheque; Ontario's surtax, tax reduction and
+// biweekly paycheck: federal and provincial income tax on annualized pay, less the basic credits (personal
+// amount, CPP, EI, Canada employment amount); CPP, CPP2 and EI on the check; Ontario's surtax, tax reduction and
 // Health Premium; B.C.'s tax reduction.
 // 2026 figures. Sources: CRA indexation (2.0%), provincial budgets/indexation notices, Canada's Food Price Report
 // 2026. Where a province only published its first bracket, the rest are last year's thresholds times that
@@ -275,7 +275,7 @@ export function provincialTax(province: string, taxable: number, creditsBase: nu
 }
 
 export interface CanadaCheque {
-  cpp: number; // base + first enhancement on this cheque
+  cpp: number; // base + first enhancement on this check
   cpp2: number;
   ei: number;
   federal: number;
@@ -287,14 +287,14 @@ export interface CanadaCheque {
 }
 
 /**
- * Deductions on one biweekly cheque. `taxable` is pay after pre-tax deductions (RRSP, union dues, pension);
+ * Deductions on one biweekly check. `taxable` is pay after pre-tax deductions (RRSP, union dues, pension);
  * `ytdWages` is gross pay earlier this year (for the CPP and EI maximums).
  */
 export function canadaCheque(opts: { gross: number; taxable: number; ytdWages: number; province: string; extraTax?: number; periods?: number; year?: CanadaYear }): CanadaCheque {
   const y = opts.year ?? CANADA_2026;
   const P = opts.periods ?? 26;
   const { gross, ytdWages } = opts;
-  // CPP: 5.95% over the per-cheque share of the $3,500 exemption, up to the YMPE
+  // CPP: 5.95% over the per-check share of the $3,500 exemption, up to the YMPE
   const cppRoom = Math.max(0, y.cpp.ympe - ytdWages);
   const cppWages = Math.min(gross, cppRoom);
   const cpp = r2(Math.max(0, (cppWages - y.cpp.exemption / P) * y.cpp.rate));
@@ -360,7 +360,7 @@ export const OVERTIME: Record<string, { weekly: number; daily: number | null }> 
 export const CANADA_FOOD_PER_PERSON_MONTH = 366;
 export const CANADA_FOOD_SOURCE = 'Canada’s Food Price Report 2026';
 
-/** A fallback pump price when there's nothing better: the national average in early December 2026, per litre. */
+/** A fallback pump price when there's nothing better: the national average in early December 2026, per liter. */
 export const CANADA_GAS_PER_LITRE = 1.48;
 
 /**
@@ -378,7 +378,7 @@ export function applyRegion<
   const nowCanada = isCanada(code);
   const ot = nowCanada ? OVERTIME[code] : wasCanada ? { weekly: 40, daily: code === 'CO' ? 12 : null } : null;
   const switchHolidays = nowCanada !== wasCanada || (nowCanada && !s.pay.holidays.confirmed);
-  // the car's numbers in the other country's units: mpg ↔ km per litre, miles ↔ km
+  // the car's numbers in the other country's units: mpg ↔ km per liter, miles ↔ km
   const KM_PER_MI = 1.609344;
   const KML_PER_MPG = 0.425144;
   const conv = (v: number | null, f: number) => (v == null ? v : Math.round(v * f * 10) / 10);
@@ -403,15 +403,15 @@ export function applyRegion<
 }
 
 /**
- * Distance and fuel the way you'd say them: miles, gallons and mpg in the U.S.; kilometres, litres and L/100 km in
- * Canada. Pebbles stores distance per unit of fuel either way (mpg, or km per litre) and only shows it differently.
+ * Distance and fuel the way you'd say them: miles, gallons and mpg in the U.S.; kilometers, liters and L/100 km in
+ * Canada. Pebbles stores distance per unit of fuel either way (mpg, or km per liter) and only shows it differently.
  */
 export interface Units {
   canada: boolean;
   dist: 'mi' | 'km';
   fuel: 'gal' | 'L';
-  fuelWord: 'gallon' | 'litre';
-  fuelWords: 'gallons' | 'litres';
+  fuelWord: 'gallon' | 'liter';
+  fuelWords: 'gallons' | 'liters';
   effUnit: 'mpg' | 'L/100 km';
   /** stored distance-per-fuel → what you'd read on a dash */
   eff: (perFuel: number) => number;
@@ -427,8 +427,8 @@ export function units(region: string | null | undefined): Units {
       canada: true,
       dist: 'km',
       fuel: 'L',
-      fuelWord: 'litre',
-      fuelWords: 'litres',
+      fuelWord: 'liter',
+      fuelWords: 'liters',
       effUnit: 'L/100 km',
       eff,
       fromEff: (shown) => Math.round((100 / shown) * 1000) / 1000,
