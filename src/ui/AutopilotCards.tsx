@@ -1,4 +1,3 @@
-import type { SteadyPlan } from '../core/coverage';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Check,
@@ -16,6 +15,7 @@ import {
   CircleCheck,
   CircleDot,
   SlidersHorizontal,
+  ChevronUp,
 } from 'lucide-react';
 import { SplitBar } from './charts';
 import { Field, GemIcon, NumberInput, Segmented, Sheet, useToast } from './components';
@@ -402,18 +402,6 @@ export function GuidelinesCard({ data }: { data: AppData }) {
 }
 
 /** Before payday: is what's in checking enough for the bills still due, plus groceries and gas? */
-/** Only claim the cushion when the numbers show it. */
-function cushionNote(st: SteadyPlan): string {
-  const c = usd(st.cushion, true);
-  if (st.lowest >= st.cushion - 0.005) return `, so there’s always at least a ${c} cushion.`;
-  const early = st.lowestDate && st.firstPayday && st.lowestDate < st.firstPayday;
-  if (early && st.lowestAfter != null) {
-    return st.lowestAfter >= st.cushion - 0.005
-      ? `, before ${fmtShort(st.firstPayday!)}’s check lands; that’s just what’s in the account now. From that check on it never drops below ${usd(st.lowestAfter)}, so there’s at least a ${c} cushion.`
-      : `, before ${fmtShort(st.firstPayday!)}’s check lands; that’s just what’s in the account now. From that check on, the lowest is ${usd(st.lowestAfter)}${st.lowestAfterDate ? ` on ${fmtShort(st.lowestAfterDate)}` : ''}, under the ${c} cushion Pebbles aims for.`;
-  }
-  return `. That’s under the ${c} cushion Pebbles aims for.`;
-}
 
 export function CoverageCard({ data, compact }: { data: AppData; compact?: boolean }) {
   const [open, setOpen] = useState(!compact);
@@ -473,17 +461,12 @@ export function CoverageCard({ data, compact }: { data: AppData; compact?: boole
         {b.status === 'short'
           ? `Short ${usd(b.shortNow)} for Bills Before ${next}`
           : st
-            ? `${usd(st.base, true)} to ${b.account.name} Every Check`
+            ? `${usd(st.perCheck, true)} to ${b.account.name} Every Check`
             : b.status === 'topup'
               ? `Move ${usd(planned, true)} to ${b.account.name} From ${NextCheck} Check`
               : `${b.account.name} Covers Every Bill Through ${through}`}
       </div>
-      {st?.catchUp && b.status !== 'short' && (
-        <div className="small warn" style={{ marginTop: 4 }}>
-          Plus +{usd(st.catchUp.perCheck, true)} for {st.catchUp.checks > 1 ? `${st.catchUp.checks} checks` : 'one check'} to top the account back up by {usd(st.catchUp.total)} (or move it in at
-          once). Then it’s {usd(st.base, true)} again.
-        </div>
-      )}
+      {st && b.status !== 'short' && <SteadyBreakdown st={st} balance={b.balance} />}
       <div className="coverage-math mt-s">
         <div className="row between small">
           <span>{name(b.account)} now</span>
@@ -542,17 +525,6 @@ export function CoverageCard({ data, compact }: { data: AppData; compact?: boole
               : `Move what you can into ${b.account.name}, and if a bill allows it, pay it the day after payday. `}
         </p>
       )}
-      {st && b.shortNow === 0 && (
-        <div className="small ink2" style={{ margin: '8px 0 0' }}>
-          <p style={{ margin: 0 }}>
-            Pebbles played out the next 12 months ({st.checks} paychecks): with {usd(st.base, true)} going in every payday{st.catchUp ? ` (plus the top-up)` : ''}, every bill is paid in full on its
-            due date. The lowest the account gets is <strong>{usd(st.lowest)}</strong>
-            {st.lowestDate ? ` on ${fmtShort(st.lowestDate)}` : ''}
-            {cushionNote(st)}
-          </p>
-        </div>
-      )}
-      {st && <SteadyMath st={st} />}
       {!st && b.status === 'topup' && b.shortNow === 0 && (
         <p className="small ink2" style={{ margin: '8px 0 0' }}>
           {before.length ? `Everything due before ${next} is covered. ` : ''}
@@ -987,66 +959,233 @@ export function MoneyGlance({ data }: { data: AppData }) {
 }
 
 /** Exactly how the "same every check" amount is worked out. */
-function SteadyMath({ st }: { st: NonNullable<NonNullable<AppData['coverage']['bills']>['steady']> }) {
+
+type Steady = NonNullable<NonNullable<AppData['coverage']['bills']>['steady']>;
+
+/** Under the Bills number: what's in it, the short version of the math, and a way to see all of it. */
+function SteadyBreakdown({ st, balance }: { st: Steady; balance: number }) {
   const [open, setOpen] = useState(false);
+  const [all, setAll] = useState(false);
+  const cu = st.catchUp;
+  const after = cu ? st.cycles[cu.checks]?.payday : null;
   return (
     <div className="mt-s">
-      <button className="link-btn small" onClick={() => setOpen(!open)} aria-expanded={open}>
-        {open ? 'Hide the Math' : `How ${usd(st.base, true)} Is Figured`}
+      <button className="link-btn small row gap-s" onClick={() => setOpen(!open)} aria-expanded={open}>
+        What’s in {usd(st.perCheck, true)} {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
       </button>
       {open && (
         <div className="coverage-math mt-s">
           <div className="row between small">
-            <span>Your bills over the next year, per check (a payday every 14 days)</span>
-            <span className="num">{usd(st.average)}</span>
+            <span>Bills</span>
+            <span className="num">{usd(st.base, true)}</span>
           </div>
+          {cu && (
+            <div className="row between small">
+              <span>
+                Buffer top-up · {cu.checks} check{cu.checks === 1 ? '' : 's'}
+              </span>
+              <span className="num">+{usd(cu.perCheck, true)}</span>
+            </div>
+          )}
+          <div className="divider" style={{ margin: '6px 0' }} />
           <div className="row between small">
-            <span className="strong">Rounded up to $5: same every check</span>
-            <span className="num strong">{usd(st.base, true)}</span>
+            <span className="strong">Each check</span>
+            <span className="num strong">{usd(st.perCheck, true)}</span>
           </div>
-          <p className="tiny muted" style={{ margin: '6px 0 0' }}>
-            This comes from your bills alone, so it only changes when your bills do. Money coming out of the account doesn’t move it.
-          </p>
-          <div className="divider" style={{ margin: '8px 0' }} />
-          <div className="row between small">
-            <span>Should be in the account now</span>
-            <span className="num">{usd(st.shouldHave)}</span>
+          {cu && after && (
+            <div className="tiny muted">
+              Then {usd(st.base, true)} from {fmtShort(after)}
+            </div>
+          )}
+
+          <div className="eyebrow mt">The Math</div>
+          <div className="row between tiny">
+            <span>Bills a year ÷ 26.07 paydays</span>
+            <span className="num">
+              {usd(st.yearBills, true)} ÷ 26.07 = {usd(st.average)}
+            </span>
           </div>
-          <p className="tiny muted" style={{ margin: '2px 0 0' }}>
-            What it takes, with {usd(st.base, true)} each payday, for every bill (looking two years ahead) to clear on its due date and never leave less than the {usd(st.cushion, true)} cushion.
-          </p>
-          {st.catchUp ? (
+          <div className="row between tiny">
+            <span>Rounded up to $5</span>
+            <span className="num">{usd(st.base, true)}</span>
+          </div>
+          {cu ? (
             <>
-              <div className="row between small mt-s">
-                <span>Short of that by</span>
-                <span className="num warn">{usd(st.catchUp.total)}</span>
-              </div>
-              <div className="row between small">
-                <span className="strong">
-                  Top-up: +{usd(st.catchUp.perCheck, true)} for {st.catchUp.checks} check{st.catchUp.checks === 1 ? '' : 's'}
+              <div className="row between tiny">
+                <span>Buffer needed now · has</span>
+                <span className="num">
+                  {usd(st.shouldHave, true)} · {usd(balance, true)}
                 </span>
-                <span className="num strong">{usd(st.perCheck, true)} next check</span>
               </div>
-              <p className="tiny muted" style={{ margin: '6px 0 0' }}>
-                Money used for something else, a bill your bank took before Pebbles saw it paid, or an account that hasn’t built its buffer yet. The top-up is just enough to have it back before each
-                bill that needs it, and it stays the same from check to check. Move {usd(st.catchUp.total)} in at once instead and it goes away; either way it’s {usd(st.base, true)} after.
-              </p>
+              <div className="row between tiny">
+                <span>Short · top-up</span>
+                <span className="num">
+                  {usd(cu.total, true)} · {usd(cu.perCheck, true)} × {cu.checks}
+                </span>
+              </div>
             </>
           ) : st.ahead >= 1 ? (
-            <div className="row between small mt-s">
-              <span>You’re ahead by</span>
-              <span className="num good">{usd(st.ahead)}</span>
+            <div className="row between tiny">
+              <span>Buffer needed now · has</span>
+              <span className="num good">
+                {usd(st.shouldHave, true)} · {usd(balance, true)}
+              </span>
             </div>
           ) : null}
-          <div className="row between tiny muted mt-s">
-            <span>Lowest the account gets over the year</span>
+          <div className="row between tiny">
+            <span>Lowest it gets</span>
             <span className="num">
               {usd(st.lowest)}
               {st.lowestDate ? ` · ${fmtShort(st.lowestDate)}` : ''}
             </span>
           </div>
+          <button className="link-btn small mt-s" onClick={() => setAll(true)}>
+            See All the Math
+          </button>
         </div>
       )}
+      {all && <SteadyMathSheet st={st} balance={balance} onClose={() => setAll(false)} />}
     </div>
+  );
+}
+
+/** Every number behind the Bills amount: the year of bills, the buffer, and the account check by check. */
+function SteadyMathSheet({ st, balance, onClose }: { st: Steady; balance: number; onClose: () => void }) {
+  const [more, setMore] = useState(false);
+  const [openRow, setOpenRow] = useState<string | null>(null);
+  const cu = st.catchUp;
+  const rows = more ? st.cycles : st.cycles.slice(0, 26);
+  const lowestAt = st.cycles.reduce((m, c) => (c.lowest < m ? c.lowest : m), Infinity);
+  const grid = { display: 'grid', gridTemplateColumns: '1.1fr 0.9fr 1fr 1fr', gap: 6, alignItems: 'baseline' } as const;
+  return (
+    <Sheet title={`How ${usd(st.perCheck, true)} Is Figured`} onClose={onClose}>
+      <div className="col gap-l">
+        <section>
+          <div className="eyebrow">1 · Your Bills for a Year</div>
+          <div className="coverage-math mt-s">
+            {st.perBill.map((x) => (
+              <div key={x.name} className="row between tiny">
+                <span>{x.name}</span>
+                <span className="num">
+                  {usd(x.amount)} × {x.timesAYear} = {usd(x.perYear)}
+                </span>
+              </div>
+            ))}
+            <div className="divider" style={{ margin: '6px 0' }} />
+            <div className="row between small">
+              <span>A year of bills</span>
+              <span className="num">{usd(st.yearBills)}</span>
+            </div>
+            <div className="row between small">
+              <span>÷ 26.07 paydays (one every 14 days)</span>
+              <span className="num">{usd(st.average)}</span>
+            </div>
+            <div className="row between small">
+              <span className="strong">Rounded up to $5</span>
+              <span className="num strong">{usd(st.base, true)}</span>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <div className="eyebrow">2 · The Buffer</div>
+          <p className="tiny muted" style={{ margin: '4px 0 0' }}>
+            Most months have two paydays and some have three, so with the same amount every check the account has to carry a buffer for the stretches with only two.
+          </p>
+          <div className="coverage-math mt-s">
+            {st.bufferFor && (
+              <div className="row between small">
+                <span>Tightest point at {usd(st.base, true)} alone</span>
+                <span className="num">{fmtShort(st.bufferFor)}</span>
+              </div>
+            )}
+            <div className="row between small">
+              <span>Needed in the account now (keeps {usd(st.cushion, true)} then)</span>
+              <span className="num">{usd(st.shouldHave)}</span>
+            </div>
+            <div className="row between small">
+              <span>In the account</span>
+              <span className="num">{usd(balance)}</span>
+            </div>
+            <div className="divider" style={{ margin: '6px 0' }} />
+            {cu ? (
+              <>
+                <div className="row between small">
+                  <span>Short</span>
+                  <span className="num warn">{usd(cu.total)}</span>
+                </div>
+                <div className="row between small">
+                  <span className="strong">Top-up</span>
+                  <span className="num strong">
+                    {usd(cu.perCheck, true)} × {cu.checks} = {usd(cu.perCheck * cu.checks, true)}
+                  </span>
+                </div>
+                <p className="tiny muted" style={{ margin: '4px 0 0' }}>
+                  The smallest amount, rounded to $5, that has every bill in the table below paid on its due date with the {usd(st.cushion, true)} cushion. Move the {usd(cu.total)} in at once and the
+                  top-up goes away.
+                </p>
+              </>
+            ) : (
+              <div className="row between small">
+                <span>{st.ahead >= 1 ? 'Ahead by' : 'Top-up'}</span>
+                <span className="num good">{st.ahead >= 1 ? usd(st.ahead) : 'None needed'}</span>
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section>
+          <div className="eyebrow">3 · Check by Check</div>
+          <p className="tiny muted" style={{ margin: '4px 0 0' }}>
+            Every payday’s deposit and the bills until the next one. Tap a row for its bills.
+          </p>
+          <div className="coverage-math mt-s">
+            <div className="tiny muted" style={grid}>
+              <span>Payday</span>
+              <span className="num">In</span>
+              <span className="num">Bills</span>
+              <span className="num">After</span>
+            </div>
+            {st.startBills.length > 0 && (
+              <div className="tiny" style={grid}>
+                <span>Now ({usd(balance, true)})</span>
+                <span className="num">—</span>
+                <span className="num">−{usd(st.startBills.reduce((t, e) => t + e.amount, 0))}</span>
+                <span className="num">{usd(balance - st.startBills.reduce((t, e) => t + e.amount, 0))}</span>
+              </div>
+            )}
+            {rows.map((c) => {
+              const out = c.bills.reduce((t, e) => t + e.amount, 0);
+              const isLow = c.lowest === lowestAt;
+              return (
+                <div key={c.payday}>
+                  <button
+                    className="tiny"
+                    style={{ ...grid, width: '100%', background: 'none', border: 0, padding: '3px 0', color: 'inherit', textAlign: 'left' }}
+                    onClick={() => setOpenRow(openRow === c.payday ? null : c.payday)}
+                  >
+                    <span className={isLow ? 'warn' : ''}>{fmtShort(c.payday)}</span>
+                    <span className="num">+{usd(c.deposit, true)}</span>
+                    <span className="num">{out ? `−${usd(out)}` : '—'}</span>
+                    <span className={`num ${isLow ? 'warn' : ''}`}>{usd(c.after)}</span>
+                  </button>
+                  {openRow === c.payday && (
+                    <div className="tiny muted" style={{ padding: '0 0 6px 10px' }}>
+                      {c.bills.length ? c.bills.map((e) => `${fmtShort(e.date)} ${e.name} ${usd(e.amount)}`).join(' · ') : 'No bills until the next payday'}
+                      {c.lowest < c.after ? ` · lowest ${usd(c.lowest)}` : ''}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+            {st.cycles.length > 26 && (
+              <button className="link-btn tiny mt-s" onClick={() => setMore(!more)}>
+                {more ? 'Show the First Year' : `Show All ${st.cycles.length} Checks (Two Years)`}
+              </button>
+            )}
+          </div>
+        </section>
+      </div>
+    </Sheet>
   );
 }

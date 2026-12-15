@@ -100,6 +100,12 @@ export interface SteadyPlan {
   shortNow: number; // due before the first payday and not covered: has to be moved now
   horizon: ISODate;
   checks: number;
+  /** for the full math: each bill's year, and the account check by check with this plan (two years) */
+  perBill: { name: string; amount: number; timesAYear: number; perYear: number }[];
+  yearBills: number;
+  bufferFor: ISODate | null; // the bill the buffer is for: where the account would run lowest at the steady amount alone
+  startBills: { name: string; date: ISODate; amount: number }[]; // due before the first payday, out of what's there now
+  cycles: { payday: ISODate; deposit: number; bills: { name: string; date: ISODate; amount: number }[]; after: number; lowest: number }[];
 }
 
 const ceil5 = (v: number) => Math.ceil(Math.max(0, v) / 5 - 1e-9) * 5;
@@ -138,7 +144,12 @@ export function steadyBillsPlan(opts: {
   // (how often each bill comes times its amount, so it never depends on where a year's window happens to start or
   // end; a temporary bill counts only the payments it has left within the year)
   const PER_YEAR: Record<Bill['frequency'], number> = { monthly: 12, quarterly: 4, semiannual: 2, yearly: 1, weekly: 365 / 7, biweekly: 365 / 14 };
-  const yearBills = active.reduce((sum, b) => sum + (b.installments ? billDueDates(b, first, horizon).length : PER_YEAR[b.frequency]) * cashAmount(b, bills), 0);
+  const perBill = active.map((b) => {
+    const times = b.installments ? billDueDates(b, first, horizon).length : PER_YEAR[b.frequency];
+    const amount = cashAmount(b, bills);
+    return { name: b.name, amount: r2(amount), timesAYear: Math.round(times * 100) / 100, perYear: r2(times * amount) };
+  });
+  const yearBills = perBill.reduce((sum, x) => sum + x.perYear, 0);
   // per check at the long-run pace of one payday every 14 days (365 ÷ 14 ≈ 26.07 a year), not this year's count:
   // a year with 27 paydays would otherwise set the amount a little low for the 26-payday years after it
   const average = inYear.length ? (yearBills * 14) / 365 : 0;
@@ -149,11 +160,11 @@ export function steadyBillsPlan(opts: {
   const far = addDays(today, 730);
   const allPaydays = [...paydays];
   while (allPaydays.length && allPaydays[allPaydays.length - 1] < far) allPaydays.push(addDays(allPaydays[allPaydays.length - 1], 14));
-  const events: { date: ISODate; amount: number }[] = [];
+  const events: { date: ISODate; amount: number; name: string }[] = [];
   for (const b of active) {
     for (const d of billDueDates(b, today, far)) {
       const paid = d <= addDays(today, 10) && txns.some((t) => t.date >= addDays(d, -10) && t.date <= today && matchesBill(t, b, cashAmount(b, bills)));
-      if (!paid) events.push({ date: d, amount: cashAmount(b, bills) });
+      if (!paid) events.push({ date: d, amount: cashAmount(b, bills), name: b.name });
     }
   }
   events.sort((a, b) => a.date.localeCompare(b.date));
@@ -163,11 +174,15 @@ export function steadyBillsPlan(opts: {
   // (bills before the first payday can only come out of what's there)
   let cum = 0;
   let worst = 0;
+  let bufferFor: ISODate | null = null;
   let shortNow = 0;
   for (const e of events) {
     cum += e.amount;
     const n = depositsBy(e.date);
-    worst = Math.max(worst, cum - base * n);
+    if (cum - base * n > worst + 0.005) {
+      worst = cum - base * n;
+      bufferFor = e.date;
+    }
     if (n === 0) shortNow = Math.max(shortNow, cum - opts.balance);
   }
   const shouldHave = r2(worst + cushion);
@@ -246,7 +261,31 @@ export function steadyBillsPlan(opts: {
       lowestAfterDate = e.date;
     }
   }
+  // the account check by check with this plan, for the full math
+  const startBills = events.filter((e) => e.date < (allPaydays[0] ?? far)).map((e) => ({ name: e.name, date: e.date, amount: r2(e.amount) }));
+  const cycles: SteadyPlan['cycles'] = [];
+  {
+    let run = start - startBills.reduce((t, e) => t + e.amount, 0);
+    for (let k = 0; k < allPaydays.length - 1 && allPaydays[k] < far; k++) {
+      const p = allPaydays[k];
+      const nx = allPaydays[k + 1];
+      const deposit = base + (catchUp && k < catchUp.checks ? catchUp.perCheck : 0);
+      run += deposit;
+      let low = run;
+      const inCycle = events.filter((e) => e.date >= p && e.date < nx);
+      for (const e of inCycle) {
+        run -= e.amount;
+        low = Math.min(low, run);
+      }
+      cycles.push({ payday: p, deposit, bills: inCycle.map((e) => ({ name: e.name, date: e.date, amount: r2(e.amount) })), after: r2(run), lowest: r2(low) });
+    }
+  }
   return {
+    perBill,
+    yearBills: r2(yearBills),
+    bufferFor,
+    startBills,
+    cycles,
     perCheck,
     base,
     average: r2(average),
