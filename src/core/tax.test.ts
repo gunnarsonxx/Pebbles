@@ -263,7 +263,7 @@ describe('overnight shifts (9:30p–6a, 30 min break after midnight)', () => {
     const lead = { id: 'lead', name: 'Lead', rate: 24, gem: 'amethyst' as const };
     const g = computeGross(period, s.pay, [lead], { '2026-11-21': { ...newWorkDay('2026-11-21', 'worked', s.pay), segments: [{ hours: 8, rateId: 'lead', rate: null }] } });
     expect(g.adjustments[0].amount).toBeCloseTo(2.5 * 4, 2);
-    expect(g.adjustments[0].detail).toContain('part of it on this check');
+    expect(g.adjustments[0].detail).toContain('2.5 h of it on this check');
   });
 
   it('weekly overtime uses hours by calendar day', () => {

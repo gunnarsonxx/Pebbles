@@ -8,7 +8,7 @@
 // paid at their own rate (straight time) and each overtime hour adds a 0.5x
 // premium of the week's weighted-average rate. Colorado also requires overtime
 // for hours over 12 in a workday, which is the default daily threshold.
-import { addDays, dayOfWeek, diffDays, fmtDay, rangeDays } from './dates';
+import { addDays, dayOfWeek, diffDays, fmtDay, fmtTime, rangeDays } from './dates';
 import { BASE_RATE_ID } from './defaults';
 import { round2 } from './money';
 import type { DayStatus, ISODate, PayRate, PaySettings, WorkDay, WorkSegment } from './types';
@@ -91,6 +91,7 @@ export interface ResolvedDay {
   defaultPay: number; // what this day contributes to "base pay"
   note: string;
   preShare?: number; // share of this shift's hours before midnight, when the shift has its own times
+  times?: { start: string; end: string }; // the shift's own start and end, when set
   holiday?: HolidayDef | null; // a paid holiday falls on this calendar day
   countedHours?: number; // hours counted on this calendar day (overnight shifts)
 }
@@ -132,6 +133,7 @@ export function resolveDay(date: ISODate, pay: PaySettings, rates: PayRate[], ov
     return {
       ...base,
       preShare: own ? (own.overnight ? (hours > 0 ? Math.min(hours, own.pre) / hours : 1) : 1) : undefined,
+      times: own ? { start: override.start!, end: override.end! } : undefined,
       edited: true,
       status: hours > 0 ? 'worked' : 'off',
       segments: segs,
@@ -305,12 +307,34 @@ export function computeGross(period: Period, pay: PaySettings, rateList: PayRate
         (d.defaultPay * normalPre * (inPeriod(d.date) ? 1 : 0) + d.defaultPay * (1 - normalPre) * (inPeriod(next) ? 1 : 0)),
     );
     if (!inPeriod(d.date) && !inPeriod(next)) continue;
-    const partial = sp.overnight && (!inPeriod(d.date) || !inPeriod(next));
-    const when = sp.overnight ? `${fmtDay(d.date)} night` : fmtDay(d.date);
-    const part = partial ? ' (part of it on this check)' : '';
+    // where this shift's own hours land vs where a normal shift's would
+    const here = (f: number) => f * (inPeriod(d.date) ? 1 : 0) + (1 - f) * (inPeriod(next) ? 1 : 0);
+    const hrs = d.workedHours || d.paidLeaveHours;
+    const hoursHere = round2(hrs * here(fa));
+    const normalHere = d.scheduled ? round2(normalShift * here(normalPre)) : 0;
+    const other = inPeriod(d.date) ? 'next' : 'previous';
+    const partial = hoursHere > 0.005 && hoursHere < hrs - 0.005;
+    const when = d.times ? `${fmtDay(d.date)} ${fmtTime(d.times.start)}–${fmtTime(d.times.end)}` : sp.overnight ? `${fmtDay(d.date)} night` : fmtDay(d.date);
+    const part = partial
+      ? ` (${hoursHere} h of it on this check, the rest on the ${other} one)`
+      : sp.overnight && hoursHere > 0.005 && normalHere < normalShift - 0.005 && d.scheduled
+        ? ` (all on this check; a normal night would put ${round2(normalShift - normalHere)} h on the ${other} one)`
+        : '';
+    // none of this shift is paid on this check, but a normal night would have put some hours here
+    if ((d.status === 'worked' || d.status === 'pto' || d.status === 'sick' || d.status === 'holiday') && hrs > 0 && hoursHere <= 0.005 && normalHere > 0.005) {
+      adjustments.push({
+        date: d.date,
+        label: `Paid on the ${other === 'next' ? 'Next' : 'Previous'} Check`,
+        detail: `${when} · all ${round2(hrs)} h were paid on the ${other} check. A normal night puts ${normalHere} h on this one, so they come off here.`,
+        amount: diffIn,
+        kind: 'rate',
+      });
+      continue;
+    }
     if (d.status === 'missed' || (d.status === 'off' && d.scheduled)) {
       const hrsHere = round2(normalShift * ((inPeriod(d.date) ? normalPre : 0) + (inPeriod(next) ? 1 - normalPre : 0)));
-      const detail = partial ? `${when} · ${hrsHere} h unpaid on this check (the rest is on the ${inPeriod(d.date) ? 'next' : 'previous'} one)` : `${when} · ${normalShift} h unpaid`;
+      const split = sp.overnight && (!inPeriod(d.date) || !inPeriod(next));
+      const detail = split ? `${when} · ${hrsHere} h unpaid on this check (the rest is on the ${inPeriod(d.date) ? 'next' : 'previous'} one)` : `${when} · ${normalShift} h unpaid`;
       adjustments.push({ date: d.date, label: `Missed ${unit}`, detail, amount: diffIn, kind: 'missed' });
     } else if (d.status === 'pto' || d.status === 'sick' || d.status === 'holiday') {
       const name = d.status === 'pto' ? 'Paid Time Off' : d.status === 'sick' ? 'Sick Leave' : 'Paid Holiday';
