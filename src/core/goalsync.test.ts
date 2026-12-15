@@ -342,7 +342,7 @@ describe('bills account covers bills through the check after next', async () => 
     // bill money is never spending money
     expect(c.spending!.balance).toBe(240);
     expect(c.spending!.living).toBe(20); // 1 day of $608/month
-    expect(c.spending!.left).toBe(220);
+    expect(c.spending!.left).toBe(240); // the whole balance: groceries and gas come out of it as needed
   });
   it('a bill due before payday the account can’t cover is short now; a paid one isn’t counted', () => {
     const late = { ...base, today: '2026-11-29', nextPayday: '2026-12-04', followingPayday: '2026-12-18' };

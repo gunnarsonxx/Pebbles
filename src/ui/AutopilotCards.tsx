@@ -553,30 +553,12 @@ export function CoverageCard({ data, compact }: { data: AppData; compact?: boole
               <span className="num strong">{usd(sp.balance)}</span>
             </div>
             {flNote(sp.account)}
-            <div className="row between small">
-              <span>
-                Groceries, gas & basics · {sp.days} day{sp.days === 1 ? '' : 's'}
-              </span>
-              <span className="num">−{usd(sp.living)}</span>
-            </div>
-            <div className="divider" style={{ margin: '6px 0' }} />
-            <div className="row between small">
-              <span className="strong">{sp.left >= 0 ? 'Yours to spend' : 'Short by'}</span>
-              <span className={`num strong ${sp.status === 'short' ? 'bad' : sp.status === 'tight' ? 'warn' : 'good'}`}>{usd(Math.abs(sp.left))}</span>
-            </div>
           </div>
-          {sp.status === 'short' && dp && minimumAdvance(-sp.left) >= 5 && (data.goalsAccount?.balance ?? 0) < -sp.left && (
-            <p className="small" style={{ margin: '8px 0 0' }}>
-              If you can’t wait for payday for groceries or gas: take only <strong>{usd(minimumAdvance(-sp.left))}</strong> from DailyPay (about {usd(dp.fee)} fee; it comes out of your next check).
-            </p>
-          )}
-          {sp.status !== 'ok' && (
-            <p className="small ink2" style={{ margin: '8px 0 0' }}>
-              {sp.status === 'short'
-                ? `Groceries and gas need a bit more than ${sp.account.name} has. Keep extras on hold until ${next}.`
-                : `Covered, with only a little to spare. Go easy on extras until ${next}.`}
-            </p>
-          )}
+          <p className="small ink2" style={{ margin: '8px 0 0' }}>
+            {sp.balance < 0
+              ? `${sp.account.name} is overdrawn. Move ${usd(-sp.balance, true)} in to bring it back to $0.`
+              : `All yours until ${next}, groceries and gas included. Buy them whenever you need to.`}
+          </p>
         </>
       )}
 
@@ -926,13 +908,13 @@ export function MoneyGlance({ data }: { data: AppData }) {
     billsLeft = before < 0 ? before : round2(before + planned - b.dueNextCycle);
   }
   // groceries/gas/basics and guilt-free: from the Spending account when there is one, else this check's plan
-  const basics = sp ? sp.living : plan.essentials;
-  const free = sp ? sp.left : plan.personal;
+  const basics = plan.essentials;
+  const free = sp ? sp.balance : plan.personal;
   const tone = (v: number) => (v < 0 ? 'bad' : 'good');
   const tiles = [
     b && billsLeft != null ? { key: 'bills', icon: <Landmark />, value: billsLeft, color: 'var(--sapphire)', label: 'Bills account after its bills', tone: tone(billsLeft) } : null,
-    { key: 'basics', icon: <ShoppingBasket />, value: basics, color: 'var(--citrine)', label: sp ? 'Groceries, gas & basics until payday' : 'Groceries, gas & basics this check', tone: '' },
-    { key: 'free', icon: <Smile />, value: free, color: 'var(--amethyst)', label: sp ? 'Guilt-free until payday' : 'Guilt-free this check', tone: tone(free) },
+    sp ? null : { key: 'basics', icon: <ShoppingBasket />, value: basics, color: 'var(--citrine)', label: 'Groceries, gas & basics this check', tone: '' },
+    { key: 'free', icon: <Smile />, value: free, color: 'var(--amethyst)', label: sp ? `${sp.account.name} until payday (groceries & gas included)` : 'Guilt-free this check', tone: tone(free) },
   ].filter(Boolean) as { key: string; icon: ReactNode; value: number; color: string; label: string; tone: string }[];
   return (
     <>

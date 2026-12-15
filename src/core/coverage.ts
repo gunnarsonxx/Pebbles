@@ -35,9 +35,9 @@ export interface SpendingCoverage {
   account: Account;
   balance: number;
   asOf: ISODate | null;
-  living: number; // groceries, gas and basics until payday
+  living: number; // a typical stretch of groceries, gas and basics until payday (for reference only)
   days: number;
-  left: number;
+  left: number; // the whole balance: groceries and gas included
   status: 'ok' | 'tight' | 'short';
 }
 
@@ -391,8 +391,9 @@ export function coverage(opts: {
   const sBal = sa ? (sa.available ?? sa.balance) : null;
   if (sa && sBal != null && sa.id !== ba?.id) {
     const days = Math.max(0, diffDays(nextPayday, today));
+    // groceries and gas come out of this whenever you buy them, so nothing is set aside per day
     const living = round2((opts.essentialsMonthly * days) / 30.4);
-    const left = round2(sBal - living);
+    const left = round2(sBal);
     out.spending = {
       account: sa,
       balance: sBal,
@@ -400,7 +401,7 @@ export function coverage(opts: {
       living,
       days,
       left,
-      status: left < 0 ? 'short' : left < Math.max(25, living * 0.25) ? 'tight' : 'ok',
+      status: left < 0 ? 'short' : 'ok',
     };
   }
   return out;
