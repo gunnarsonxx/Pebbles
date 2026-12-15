@@ -105,6 +105,17 @@ describe('same every check stays the same', () => {
     expect(next.base).toBe(st.base);
     if (st.catchUp!.checks > 1) expect(next.catchUp?.perCheck).toBe(st.catchUp!.perCheck);
   });
+  it('the shortfall is explained: now + paychecks − bills to the tightest point, and the gap to the cushion', async () => {
+    const low = (await plan(0)).shouldHave - 300;
+    const st = await plan(low);
+    const w = st.shortWhy!;
+    expect(w.date).toBe(st.bufferFor);
+    expect(w.landsAt).toBeCloseTo(w.start + w.deposits - w.billsTotal, 2);
+    // short = cushion − where it lands, the same number as the top-up's total
+    expect(st.cushion - w.landsAt).toBeCloseTo(st.catchUp!.total, 1);
+    // month by month ends where the total does
+    expect(w.months[w.months.length - 1].end).toBeCloseTo(w.landsAt, 1);
+  });
   it('a bill amount changing is what moves the steady amount', async () => {
     const { steadyBillsPlan } = await import('./coverage');
     const a = steadyBillsPlan({ balance: 1100, bills, txns: [], today: '2026-12-15', paydays });

@@ -1134,8 +1134,10 @@ function SteadyMathSheet({ st, balance, onClose }: { st: Steady; balance: number
           </div>
         </section>
 
+        {st.shortWhy && cu && <ShortWhy st={st} />}
+
         <section>
-          <div className="eyebrow">3 · Check by Check</div>
+          <div className="eyebrow">{st.shortWhy && cu ? '4' : '3'} · Check by Check</div>
           <p className="tiny muted" style={{ margin: '4px 0 0' }}>
             Every payday’s deposit and the bills until the next one. Tap a row for its bills.
           </p>
@@ -1187,5 +1189,82 @@ function SteadyMathSheet({ st, balance, onClose }: { st: Steady; balance: number
         </section>
       </div>
     </Sheet>
+  );
+}
+
+const monthName = (m: string) => new Date(`${m}-15T12:00:00`).toLocaleDateString('en-US', { month: 'short', year: '2-digit' }).replace(' ', ' ’');
+
+/** Where the shortfall comes from: the account at the bills amount alone, from now to the tightest point. */
+function ShortWhy({ st }: { st: Steady }) {
+  const w = st.shortWhy!;
+  const short = round2(st.cushion - w.landsAt);
+  const lowEnd = Math.min(...w.months.map((m) => m.end));
+  const two = w.months.find((m) => m.paydays === 2);
+  const grid = { display: 'grid', gridTemplateColumns: '0.9fr 0.5fr 1fr 1fr 1fr', gap: 6, alignItems: 'baseline' } as const;
+  return (
+    <section>
+      <div className="eyebrow">3 · Where the Shortfall Comes From</div>
+      <p className="tiny muted" style={{ margin: '4px 0 0' }}>
+        The account played out at {usd(st.base, true)} a check alone, no top-up, from today to {fmtShort(w.date)}, when it runs lowest.
+      </p>
+      <div className="coverage-math mt-s">
+        <div className="row between small">
+          <span>In the account now</span>
+          <span className="num">{usd(w.start)}</span>
+        </div>
+        <div className="row between small">
+          <span>
+            + {w.paydays} paychecks × {usd(st.base, true)}
+          </span>
+          <span className="num">+{usd(w.deposits)}</span>
+        </div>
+        <div className="row between small">
+          <span>
+            − {w.bills} bills through {fmtShort(w.date)}
+          </span>
+          <span className="num">−{usd(w.billsTotal)}</span>
+        </div>
+        <div className="divider" style={{ margin: '6px 0' }} />
+        <div className="row between small">
+          <span className="strong">Right after {fmtShort(w.date)}’s bills</span>
+          <span className={`num strong ${w.landsAt < 0 ? 'bad' : ''}`}>{usd(w.landsAt)}</span>
+        </div>
+        <div className="row between small">
+          <span>Cushion to keep</span>
+          <span className="num">{usd(st.cushion)}</span>
+        </div>
+        <div className="row between small">
+          <span className="strong">
+            Short ({usd(st.cushion, true)} − {usd(w.landsAt)})
+          </span>
+          <span className="num strong warn">{usd(short)}</span>
+        </div>
+      </div>
+
+      <div className="small strong mt">Month by month</div>
+      <div className="coverage-math mt-s">
+        <div className="tiny muted" style={grid}>
+          <span>Month</span>
+          <span className="num">Checks</span>
+          <span className="num">In</span>
+          <span className="num">Bills</span>
+          <span className="num">End</span>
+        </div>
+        {w.months.map((m) => (
+          <div key={m.month} className="tiny" style={grid}>
+            <span className={m.paydays >= 3 ? 'good' : ''}>{monthName(m.month)}</span>
+            <span className={`num ${m.paydays >= 3 ? 'good' : ''}`}>{m.paydays}</span>
+            <span className="num">+{usd(m.deposits, true)}</span>
+            <span className="num">−{usd(m.bills, true)}</span>
+            <span className={`num ${m.end === lowEnd ? 'warn' : ''}`}>{usd(m.end, true)}</span>
+          </div>
+        ))}
+      </div>
+      <p className="tiny muted" style={{ margin: '6px 0 0' }}>
+        {two ? `A two-check month brings in ${usd(two.deposits, true)}; your bills run about ${usd(st.yearBills / 12, true)} a month. ` : ''}
+        Three-check months (in green) catch up, but they don’t come evenly, so the balance drifts down through the two-check stretches. That gap, not money spent, is usually what the top-up covers.
+        Money taken out of the account adds to it.
+      </p>
+    </section>
   );
 }

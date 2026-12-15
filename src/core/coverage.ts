@@ -5,7 +5,7 @@
 //    payday, is what's yours. Bills money is never counted as spending money.
 import { billDueDates, roommateTransfer, yourAmount } from './budget';
 import { matchesBill } from './analytics';
-import { addDays, diffDays } from './dates';
+import { addDays, diffDays, addMonths } from './dates';
 import { round2 } from './money';
 import type { Account, Bill, ISODate, Transaction } from './types';
 
@@ -104,6 +104,17 @@ export interface SteadyPlan {
   perBill: { name: string; amount: number; timesAYear: number; perYear: number }[];
   yearBills: number;
   bufferFor: ISODate | null; // the bill the buffer is for: where the account would run lowest at the steady amount alone
+  /** where a shortfall comes from: the account played out at the steady amount alone, up to that tightest point */
+  shortWhy: {
+    date: ISODate;
+    start: number; // in the account now
+    paydays: number;
+    deposits: number; // paydays × the steady amount
+    bills: number; // how many bills
+    billsTotal: number;
+    landsAt: number; // where the account would be right after that bill
+    months: { month: string; paydays: number; deposits: number; bills: number; end: number }[];
+  } | null;
   startBills: { name: string; date: ISODate; amount: number }[]; // due before the first payday, out of what's there now
   cycles: { payday: ISODate; deposit: number; bills: { name: string; date: ISODate; amount: number }[]; after: number; lowest: number }[];
 }
@@ -261,6 +272,32 @@ export function steadyBillsPlan(opts: {
       lowestAfterDate = e.date;
     }
   }
+  // where the shortfall comes from: today to the tightest point at the steady amount alone, in total and month by month
+  let shortWhy: SteadyPlan['shortWhy'] = null;
+  if (bufferFor) {
+    const pays = allPaydays.filter((p) => p <= bufferFor);
+    const due = events.filter((e) => e.date <= bufferFor);
+    const billsTotal = due.reduce((t, e) => t + e.amount, 0);
+    const months: NonNullable<SteadyPlan['shortWhy']>['months'] = [];
+    let end = opts.balance;
+    for (let m = today.slice(0, 7); m <= bufferFor.slice(0, 7); m = addMonths(m, 1)) {
+      const mp = pays.filter((p) => p.startsWith(m));
+      const mb = due.filter((e) => e.date.startsWith(m)).reduce((t, e) => t + e.amount, 0);
+      end += mp.length * base - mb;
+      months.push({ month: m, paydays: mp.length, deposits: r2(mp.length * base), bills: r2(mb), end: r2(end) });
+    }
+    shortWhy = {
+      date: bufferFor,
+      start: r2(opts.balance),
+      paydays: pays.length,
+      deposits: r2(pays.length * base),
+      bills: due.length,
+      billsTotal: r2(billsTotal),
+      landsAt: r2(opts.balance + pays.length * base - billsTotal),
+      months,
+    };
+  }
+
   // the account check by check with this plan, for the full math
   const startBills = events.filter((e) => e.date < (allPaydays[0] ?? far)).map((e) => ({ name: e.name, date: e.date, amount: r2(e.amount) }));
   const cycles: SteadyPlan['cycles'] = [];
@@ -281,6 +318,7 @@ export function steadyBillsPlan(opts: {
     }
   }
   return {
+    shortWhy,
     perBill,
     yearBills: r2(yearBills),
     bufferFor,
