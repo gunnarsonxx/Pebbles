@@ -47,7 +47,74 @@ describe('the Bills account, paycheck by paycheck', () => {
     // later checks never need more than the first, and the buffer doesn't keep piling up
     expect(Math.max(...l.map((c) => c.deposit))).toBeLessThanOrEqual(st.perCheck);
     expect(l[l.length - 1].after).toBeLessThan(l.reduce((t, c) => t + c.deposit, 0) - l.reduce((t, c) => t + c.paid, 0) + 1.46 + 1);
-    // the breakdown: the tightest stretch is what sets the amount
-    if (st.tight && st.tight.need > st.average) expect(Math.ceil(st.tight.need / 5) * 5).toBe(st.perCheck);
+    // the steady amount is the year's bills per check, rounded up to $5; anything more is catch-up
+    expect(st.base).toBe(Math.ceil(st.average / 5) * 5);
+    expect(st.perCheck).toBe(st.base + (st.catchUp?.perCheck ?? 0));
+  });
+});
+
+const addDay = (d: string, n: number) => new Date(Date.parse(d) + n * 86_400_000).toISOString().slice(0, 10);
+
+describe('same every check stays the same', () => {
+  const bills = [bill('Rent', 875.95, 1), bill('Prime', 16.22, 2), bill('Crunchyroll', 10.8, 9), bill('Insurance', 166.83, 13), bill('Internet', 106.78, 14), bill('Other', 171.67, 26)];
+  const paydays = Array.from({ length: 30 }, (_, k) => new Date(Date.UTC(2026, 11, 18) + k * 14 * 86_400_000).toISOString().slice(0, 10));
+  const plan = async (balance: number) => (await import('./coverage')).steadyBillsPlan({ balance, bills, txns: [], today: '2026-12-15', paydays });
+
+  it('money taken out of the Bills account doesn’t move the steady amount, only adds a catch-up', async () => {
+    const need = (await plan(0)).shouldHave;
+    const full = await plan(need + 100);
+    const after = await plan(need - 100); // $200 used for something else
+    const afterMore = await plan(need - 180); // and $80 more
+    expect(after.base).toBe(full.base);
+    expect(afterMore.base).toBe(full.base);
+    expect(full.catchUp).toBeNull();
+    expect(after.catchUp).not.toBeNull();
+    // the catch-up puts back at least what's missing, over its checks
+    expect(after.catchUp!.perCheck * after.catchUp!.checks).toBeGreaterThanOrEqual(after.catchUp!.total);
+  });
+  it('with the catch-up, every bill still clears with the cushion', async () => {
+    const { billsLedger } = await import('./coverage');
+    const low = (await plan(0)).shouldHave - 400;
+    const st = await plan(low);
+    const l = billsLedger({ balance: low, bills, txns: [], today: '2026-12-15', paydays, mode: 'even', perCheck: st.perCheck, steady: st });
+    for (const c of l) expect(c.lowest).toBeGreaterThanOrEqual(0);
+    // following the plan, the amount doesn't wobble from check to check: never more than the first check, never below the steady amount
+    for (const c of l) {
+      expect(c.deposit).toBeLessThanOrEqual(st.perCheck);
+      expect(c.deposit).toBeGreaterThanOrEqual(st.base);
+    }
+    // the top-up is the same every check until it's done, then it's the steady amount
+    const k = st.catchUp!.checks;
+    expect(new Set(l.slice(0, Math.min(k, l.length)).map((c) => c.deposit)).size).toBe(1);
+    if (k < l.length) expect(new Set(l.slice(k).map((c) => c.deposit))).toEqual(new Set([st.base]));
+  });
+  it('a payday later, following the plan, Pebbles keeps the same top-up', async () => {
+    const { steadyBillsPlan, billsLedger: ledger } = await import('./coverage');
+    const low = (await plan(0)).shouldHave - 400;
+    const st = await plan(low);
+    const l = ledger({ balance: low, bills, txns: [], today: '2026-12-15', paydays, mode: 'even', perCheck: st.perCheck, steady: st });
+    // the day after the first payday, with what the account would hold then
+    const next = steadyBillsPlan({
+      balance: l[0].after,
+      bills,
+      txns: [],
+      today: addDay(paydays[1], -1),
+      paydays: paydays.slice(1),
+      prior: { perCheck: st.catchUp!.perCheck, checks: st.catchUp!.checks - 1, base: st.base },
+    });
+    expect(next.base).toBe(st.base);
+    if (st.catchUp!.checks > 1) expect(next.catchUp?.perCheck).toBe(st.catchUp!.perCheck);
+  });
+  it('a bill amount changing is what moves the steady amount', async () => {
+    const { steadyBillsPlan } = await import('./coverage');
+    const a = steadyBillsPlan({ balance: 1100, bills, txns: [], today: '2026-12-15', paydays });
+    const b = steadyBillsPlan({ balance: 1100, bills: [...bills, bill('Gym', 60, 20)], txns: [], today: '2026-12-15', paydays });
+    expect(b.base).toBeGreaterThan(a.base);
+  });
+  it('ahead: no catch-up, and it says by how much', async () => {
+    const st = await plan(2500);
+    expect(st.catchUp).toBeNull();
+    expect(st.ahead).toBeGreaterThan(0);
+    expect(st.perCheck).toBe(st.base);
   });
 });

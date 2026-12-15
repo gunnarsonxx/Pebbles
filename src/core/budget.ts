@@ -89,7 +89,10 @@ export function billDueDates(b: Bill, from: ISODate, to: ISODate): ISODate[] {
     return out;
   }
   const f = parts(from);
-  for (let i = -1; i < 14; i++) {
+  // every month from just before `from` until past `to` (not capped: look-aheads can run two years)
+  const t = parts(to);
+  const months = (t.y - f.y) * 12 + (t.m - f.m) + 2;
+  for (let i = -1; i < months; i++) {
     const total = f.y * 12 + (f.m - 1) + i;
     const y = Math.floor(total / 12);
     const m = (total % 12) + 1;

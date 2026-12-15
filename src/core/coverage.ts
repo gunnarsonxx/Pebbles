@@ -84,8 +84,13 @@ export function cashAmount(b: Bill, bills: Bill[]): number {
 // ---------------- the same amount every check ----------------
 
 export interface SteadyPlan {
-  perCheck: number; // put this in the Bills account every payday
+  perCheck: number; // put this in the Bills account next payday: the steady amount, plus any catch-up
+  base: number; // the steady amount: from your bills alone, so it only changes when your bills do
   average: number; // the bills' true average per check over the year
+  /** the account has less than it should right now (money used for something else, a bill taken early): put it back */
+  catchUp: { total: number; perCheck: number; checks: number } | null;
+  shouldHave: number; // what the account should hold right now for every bill to clear on time with the cushion
+  ahead: number; // how much more than that it holds
   lowest: number; // the lowest the account gets over the next 12 months, putting in perCheck each payday (at least the cushion)
   lowestDate: ISODate | null;
   cushion: number; // what Pebbles keeps in the account from the first deposit on
@@ -95,65 +100,140 @@ export interface SteadyPlan {
   shortNow: number; // due before the first payday and not covered: has to be moved now
   horizon: ISODate;
   checks: number;
-  /** the stretch of the year that sets the amount: by this date, this much in bills has to come out of this many deposits */
-  tight?: { date: ISODate; bills: number; deposits: number; start: number; cushion: number; need: number } | null;
 }
 
+const ceil5 = (v: number) => Math.ceil(Math.max(0, v) / 5 - 1e-9) * 5;
+
 /**
- * One steady amount per paycheck that pays every bill in full and on time.
- * Plays out the next 12 months day by day (each bill on its due date, the deposit on each payday) and
- * takes the smallest amount, rounded up to $5, at which the account never goes below zero, and never
- * less than the bills' real average per check, so it doesn't fall behind over the year.
+ * One steady amount per paycheck that pays every bill in full and on time, and stays put.
+ *
+ * The steady amount comes from your bills alone: a year of them from the next payday, divided by the paychecks in
+ * that year, rounded up to $5. It doesn't move when money leaves the account; only when your bills change.
+ *
+ * Then Pebbles plays the next 12 months out day by day (each bill on its due date, the steady amount on each payday)
+ * to see what the account should hold right now. If it holds less (money used for something else, a bill taken a
+ * day early), the difference is a separate catch-up: an extra amount for a few checks, just enough to have it back
+ * before the bill that needs it. Once it's back, the catch-up ends.
  */
-export function steadyBillsPlan(opts: { balance: number; bills: Bill[]; txns: Transaction[]; today: ISODate; paydays: ISODate[]; cushion?: number }): SteadyPlan {
+export function steadyBillsPlan(opts: {
+  balance: number;
+  bills: Bill[];
+  txns: Transaction[];
+  today: ISODate;
+  paydays: ISODate[];
+  cushion?: number;
+  /** a top-up already under way (its checks still to go): kept if it still works */
+  prior?: { perCheck: number; checks: number; base?: number } | null;
+}): SteadyPlan {
   // never run the account right down to zero: a bill that comes in higher (utilities) still clears
   const cushion = opts.cushion ?? 50;
   const { bills, txns, today } = opts;
   const paydays = opts.paydays.filter((p) => p >= today).sort();
-  const horizon = paydays.length ? addDays(paydays[0], 365) : addDays(today, 365);
+  const first = paydays[0] ?? today;
+  const horizon = addDays(first, 365);
   const inYear = paydays.filter((p) => p < horizon);
+  const active = bills.filter((x) => x.active);
+
+  // the steady amount: a full year of bills from the next payday (paid or not), per check
+  // (how often each bill comes times its amount, so it never depends on where a year's window happens to start or
+  // end; a temporary bill counts only the payments it has left within the year)
+  const PER_YEAR: Record<Bill['frequency'], number> = { monthly: 12, quarterly: 4, semiannual: 2, yearly: 1, weekly: 365 / 7, biweekly: 365 / 14 };
+  const yearBills = active.reduce((sum, b) => sum + (b.installments ? billDueDates(b, first, horizon).length : PER_YEAR[b.frequency]) * cashAmount(b, bills), 0);
+  // per check at the long-run pace of one payday every 14 days (365 ÷ 14 ≈ 26.07 a year), not this year's count:
+  // a year with 27 paydays would otherwise set the amount a little low for the 26-payday years after it
+  const average = inYear.length ? (yearBills * 14) / 365 : 0;
+  const base = ceil5(average);
+
+  // the bills still to pay, from today. Looked at two years out, so that following the plan never makes the next
+  // payday's look-ahead find a "shortfall" that's only a busier stretch coming into view
+  const far = addDays(today, 730);
+  const allPaydays = [...paydays];
+  while (allPaydays.length && allPaydays[allPaydays.length - 1] < far) allPaydays.push(addDays(allPaydays[allPaydays.length - 1], 14));
   const events: { date: ISODate; amount: number }[] = [];
-  for (const b of bills.filter((x) => x.active)) {
-    for (const d of billDueDates(b, today, horizon)) {
+  for (const b of active) {
+    for (const d of billDueDates(b, today, far)) {
       const paid = d <= addDays(today, 10) && txns.some((t) => t.date >= addDays(d, -10) && t.date <= today && matchesBill(t, b, cashAmount(b, bills)));
       if (!paid) events.push({ date: d, amount: cashAmount(b, bills) });
     }
   }
   events.sort((a, b) => a.date.localeCompare(b.date));
-  // deposits made on or before a date (a payday's deposit is there before that day's bills)
-  const depositsBy = (d: ISODate) => inYear.filter((p) => p <= d).length;
+  const depositsBy = (d: ISODate) => allPaydays.filter((p) => p <= d).length;
+
+  // what the account should hold now so that, with the steady amount each payday, it never dips under the cushion
+  // (bills before the first payday can only come out of what's there)
   let cum = 0;
+  let worst = 0;
   let shortNow = 0;
-  let need = 0;
-  let tight: SteadyPlan['tight'] = null;
   for (const e of events) {
     cum += e.amount;
     const n = depositsBy(e.date);
+    worst = Math.max(worst, cum - base * n);
     if (n === 0) shortNow = Math.max(shortNow, cum - opts.balance);
   }
+  const shouldHave = r2(worst + cushion);
   const start = opts.balance + Math.max(0, shortNow);
+
+  // behind: put it back over a few checks, just fast enough to have it before each bill that needs it
+  let extra = 0;
+  let behindBy = 0;
   cum = 0;
   for (const e of events) {
     cum += e.amount;
     const n = depositsBy(e.date);
-    if (n > 0 && (cum - (start - cushion)) / n > need) {
-      need = (cum - (start - cushion)) / n;
-      tight = { date: e.date, bills: Math.round(cum * 100) / 100, deposits: n, start: Math.round(start * 100) / 100, cushion, need: Math.round(need * 100) / 100 };
+    if (n === 0) continue;
+    const deficit = cum - base * n - (start - cushion);
+    if (deficit > 0.005) {
+      behindBy = Math.max(behindBy, deficit);
+      extra = Math.max(extra, deficit / n);
     }
   }
-  const yearBills = events.reduce((s2, e) => s2 + e.amount, 0);
-  const average = inYear.length ? yearBills / inYear.length : 0;
-  const perCheck = Math.ceil(Math.max(need, average, 0) / 5) * 5;
-  // the lowest point with that amount
+  // a few dollars is rounding and timing, not a shortfall
+  if (behindBy < 10) {
+    extra = 0;
+    behindBy = 0;
+  }
+  // does a top-up of `per` for `k` checks keep every bill paid with the cushion?
+  const works = (per: number, k: number) => {
+    let bal = start;
+    let pi = 0;
+    for (const e of events) {
+      while (pi < allPaydays.length && allPaydays[pi] <= e.date) {
+        bal += base + (pi < k ? per : 0);
+        pi++;
+      }
+      bal -= e.amount;
+      if (pi > 0 && bal < cushion - 0.5) return false;
+    }
+    return true;
+  };
+  let catchUp: SteadyPlan['catchUp'] = null;
+  if (extra > 0) {
+    const p = opts.prior;
+    // (only while the steady amount is the same: a bill changing means a fresh plan)
+    if (p && p.perCheck > 0 && p.checks > 0 && (p.base == null || p.base === base) && works(p.perCheck, p.checks)) {
+      // the plan already under way still works: keep it, so the amount stays the same from check to check
+      catchUp = { total: r2(behindBy), perCheck: p.perCheck, checks: p.checks };
+    } else {
+      // a new plan: the smallest steady top-up that works, for as few checks as it takes
+      const per = ceil5(extra);
+      let k = Math.max(1, Math.ceil(behindBy / per - 1e-9));
+      while (k < allPaydays.length && !works(per, k)) k++;
+      catchUp = { total: r2(behindBy), perCheck: per, checks: k };
+    }
+  }
+  const perCheck = base + (catchUp?.perCheck ?? 0);
+  const depositAt = (k: number) => base + (catchUp && k < catchUp.checks ? catchUp.perCheck : 0);
+
+  // the lowest point, playing it out with those deposits
   let bal = start;
   let lowest = start;
   let lowestDate: ISODate | null = null;
   let lowestAfter: number | null = null;
   let lowestAfterDate: ISODate | null = null;
   let pi = 0;
-  for (const e of events) {
+  for (const e of events.filter((x) => x.date < horizon)) {
     while (pi < inYear.length && inYear[pi] <= e.date) {
-      bal += perCheck;
+      bal += depositAt(pi);
       pi++;
     }
     bal -= e.amount;
@@ -168,17 +248,20 @@ export function steadyBillsPlan(opts: { balance: number; bills: Bill[]; txns: Tr
   }
   return {
     perCheck,
-    average: Math.round(average * 100) / 100,
-    lowest: Math.round(lowest * 100) / 100,
+    base,
+    average: r2(average),
+    catchUp,
+    shouldHave,
+    ahead: catchUp || shortNow > 0 ? 0 : r2(Math.max(0, opts.balance - shouldHave)),
+    lowest: r2(lowest),
     lowestDate,
     cushion,
     firstPayday: inYear[0] ?? null,
-    lowestAfter: lowestAfter != null ? Math.round(lowestAfter * 100) / 100 : null,
+    lowestAfter: lowestAfter != null ? r2(lowestAfter) : null,
     lowestAfterDate,
-    shortNow: Math.round(Math.max(0, shortNow) * 100) / 100,
+    shortNow: r2(Math.max(0, shortNow)),
     horizon,
     checks: inYear.length,
-    tight,
   };
 }
 
@@ -277,6 +360,7 @@ export function billsLedger(opts: {
   cushion?: number;
   moveNow?: number;
   fixed?: boolean; // keep the same amount every check instead of working it out again each payday
+  steady?: SteadyPlan | null; // same every check: the steady amount, and a top-up for its checks
 }): LedgerCycle[] {
   const { bills, txns, today } = opts;
   const paydays = opts.paydays.filter((p) => p >= today).sort();
@@ -303,12 +387,14 @@ export function billsLedger(opts: {
     // same every check: Pebbles works the amount out again every payday from what's in the account then,
     // so as a buffer builds the amount comes down (the first check uses today's amount)
     const deposit =
-      opts.mode === 'even'
-        ? i === 0 || opts.fixed
-          ? opts.perCheck
-          : steadyBillsPlan({ balance: bal, bills, txns: [], today: p, paydays: [...paydays.slice(i), ...Array.from({ length: 26 }, (_, k) => addDays(paydays[paydays.length - 1], (k + 1) * 14))] })
-              .perCheck
-        : Math.max(0, Math.ceil((due + (opts.cushion ?? 0) - bal) / 5) * 5);
+      opts.mode === 'even' && opts.steady
+        ? opts.steady.base + (opts.steady.catchUp && i < opts.steady.catchUp.checks ? opts.steady.catchUp.perCheck : 0)
+        : opts.mode === 'even'
+          ? i === 0 || opts.fixed
+            ? opts.perCheck
+            : steadyBillsPlan({ balance: bal, bills, txns: [], today: p, paydays: [...paydays.slice(i), ...Array.from({ length: 26 }, (_, k) => addDays(paydays[paydays.length - 1], (k + 1) * 14))] })
+                .perCheck
+          : Math.max(0, Math.ceil((due + (opts.cushion ?? 0) - bal) / 5) * 5);
     const before = bal;
     bal += deposit;
     let lowest = bal;

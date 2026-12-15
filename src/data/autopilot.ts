@@ -1,4 +1,5 @@
 import { normalizeSettings } from '../core/defaults';
+import { saveSettings } from './actions';
 import { computeWithholding } from '../core/tax';
 import { rulesForYear } from '../core/taxrules';
 import { deductionsFromStub, stubHours } from '../core/paystub';
@@ -105,6 +106,14 @@ export async function runAutopilot(): Promise<void> {
   try {
     const d = computeData(store.version, today());
     if (!d.settings.onboarded) return;
+
+    // 0) the Bills account top-up: remember the plan, so it stays the same from check to check while it works
+    {
+      const st = d.coverage.bills?.steady ?? null;
+      const want = st?.catchUp && st.firstPayday ? { from: st.firstPayday, base: st.base, perCheck: st.catchUp.perCheck, checks: st.catchUp.checks } : null;
+      const cur = d.settings.budget.billsTopUp ?? null;
+      if (JSON.stringify(want) !== JSON.stringify(cur)) await saveSettings((s) => ({ ...s, budget: { ...s.budget, billsTopUp: want } }));
+    }
 
     // 0a) utility bills change every month: ask for the amount on the 9th at 10am (once, as a starting point)
     if (!(await store.getMeta<boolean>('billPromptSetup:v1'))) {

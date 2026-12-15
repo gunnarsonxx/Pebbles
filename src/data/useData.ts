@@ -309,7 +309,14 @@ export function computeData(version: number, today: ISODate): AppData {
   const nextIdx = nextPayday === upPeriod.payday ? upPeriod.index : upPeriod.index + 1;
   const steady =
     settings.budget.billsAccountId && cov.bills && settings.budget.billsMode === 'even'
-      ? steadyBillsPlan({ balance: cov.bills.balance, bills, txns, today, paydays: Array.from({ length: 28 }, (_, k) => periodByIndex(settings.pay, nextIdx + k).payday) })
+      ? steadyBillsPlan({
+          balance: cov.bills.balance,
+          bills,
+          txns,
+          today,
+          paydays: Array.from({ length: 28 }, (_, k) => periodByIndex(settings.pay, nextIdx + k).payday),
+          prior: topUpPrior(settings.budget.billsTopUp, periodByIndex(settings.pay, nextIdx).payday, settings.pay),
+        })
       : null;
   if (cov.bills) cov.bills.steady = steady;
   const topUpFor = (payday: string) =>
@@ -574,6 +581,7 @@ export function computeData(version: number, today: ISODate): AppData {
       mode: settings.budget.billsMode === 'even' ? 'even' : 'due_dates',
       perCheck: steady?.perCheck ?? round2((monthlyBillsTotal(bills) * 12) / 26),
       moveNow: Math.ceil(cov.bills.shortNow / 5) * 5,
+      steady,
     });
     return ledgerCache;
   };
@@ -793,4 +801,18 @@ export function computeData(version: number, today: ISODate): AppData {
     mealPlan: store.list('mealplan').sort((a, b) => a.addedAt - b.addedAt),
     gasPrices,
   };
+}
+
+/** A top-up already under way: how many of its checks are still to come, from the next payday. */
+function topUpPrior(t: Settings['budget']['billsTopUp'], nextPayday: string, pay: Settings['pay']): { perCheck: number; checks: number; base: number } | null {
+  if (!t || t.checks <= 0) return null;
+  // its checks that have already gone by: paydays from its first one up to (not including) the next one
+  let done = 0;
+  for (let k = 0; k < t.checks + 60; k++) {
+    const p = periodByIndex(pay, periodContaining(pay, t.from).index + k).payday;
+    if (p >= nextPayday) break;
+    if (p >= t.from) done++;
+  }
+  const left = t.checks - done;
+  return left > 0 ? { perCheck: t.perCheck, checks: left, base: t.base } : null;
 }

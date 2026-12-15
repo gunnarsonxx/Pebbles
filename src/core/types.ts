@@ -89,6 +89,8 @@ export interface BudgetSettings {
   emergencyMonths: number; // e.g. 3
   roundTo: number; // round suggestions to $5
   billsAccountId?: string | null; // the account that holds bill money only
+  /** a Bills account top-up in progress: kept as is while it still pays every bill on time, so the amount doesn't wobble */
+  billsTopUp?: { from: string; base: number; perCheck: number; checks: number } | null;
   spendingAccountId?: string | null; // the account for everything else
   paypalFromAccountId?: string | null; // the bank account PayPal pulls from ('paypal-balance' = PayPal's own balance)
 }
