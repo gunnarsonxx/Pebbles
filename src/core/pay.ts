@@ -262,6 +262,7 @@ export function computeGross(period: Period, pay: PaySettings, rateList: PayRate
   };
   const actualPay = (x: ResolvedDay) => x.straightPay + x.leavePay + x.holidayPremium;
   const fracOf = (x: ResolvedDay) => x.preShare ?? preMidnightShare(x.workedHours || x.paidLeaveHours, pay);
+  const basePre = (x: ResolvedDay) => (x.edited && x.preShare != null ? x.preShare : normalPre);
   // paid holidays: Pebbles adds the premium itself, so a manual "worked a holiday" doesn't double it
   const hol = (d: ISODate) => (pay.holidays?.ids?.length ? holidayOn(d, pay.holidays) : null);
   const holidayMult = Math.max(0, pay.holidayMultiplier - 1);
@@ -279,10 +280,12 @@ export function computeGross(period: Period, pay: PaySettings, rateList: PayRate
     add(x.date, 'leave', x.paidLeaveHours * f);
     add(next, 'leave', x.paidLeaveHours * (1 - f));
     if (x.scheduled) {
-      add(x.date, 'defaultHours', normalShift * normalPre);
-      add(next, 'defaultHours', normalShift * (1 - normalPre));
-      add(x.date, 'defaultPay', x.defaultPay * normalPre);
-      add(next, 'defaultPay', x.defaultPay * (1 - normalPre));
+      // a shift with its own times counts its scheduled hours where it was actually worked
+      const bp = basePre(x);
+      add(x.date, 'defaultHours', normalShift * bp);
+      add(next, 'defaultHours', normalShift * (1 - bp));
+      add(x.date, 'defaultPay', x.defaultPay * bp);
+      add(next, 'defaultPay', x.defaultPay * (1 - bp));
     }
   }
   const periodDates = rangeDays(period.start, period.end);
@@ -304,33 +307,17 @@ export function computeGross(period: Period, pay: PaySettings, rateList: PayRate
     const diffIn = round2(
       actual * fa * (inPeriod(d.date) ? 1 : 0) +
         actual * (1 - fa) * (inPeriod(next) ? 1 : 0) -
-        (d.defaultPay * normalPre * (inPeriod(d.date) ? 1 : 0) + d.defaultPay * (1 - normalPre) * (inPeriod(next) ? 1 : 0)),
+        (d.defaultPay * basePre(d) * (inPeriod(d.date) ? 1 : 0) + d.defaultPay * (1 - basePre(d)) * (inPeriod(next) ? 1 : 0)),
     );
     if (!inPeriod(d.date) && !inPeriod(next)) continue;
-    // where this shift's own hours land vs where a normal shift's would
     const here = (f: number) => f * (inPeriod(d.date) ? 1 : 0) + (1 - f) * (inPeriod(next) ? 1 : 0);
     const hrs = d.workedHours || d.paidLeaveHours;
     const hoursHere = round2(hrs * here(fa));
-    const normalHere = d.scheduled ? round2(normalShift * here(normalPre)) : 0;
+    if (hrs > 0 && hoursHere <= 0.005 && Math.abs(diffIn) < 0.005) continue; // paid on the other check
     const other = inPeriod(d.date) ? 'next' : 'previous';
     const partial = hoursHere > 0.005 && hoursHere < hrs - 0.005;
     const when = d.times ? `${fmtDay(d.date)} ${fmtTime(d.times.start)}–${fmtTime(d.times.end)}` : sp.overnight ? `${fmtDay(d.date)} night` : fmtDay(d.date);
-    const part = partial
-      ? ` (${hoursHere} h of it on this check, the rest on the ${other} one)`
-      : sp.overnight && hoursHere > 0.005 && normalHere < normalShift - 0.005 && d.scheduled
-        ? ` (all on this check; a normal night would put ${round2(normalShift - normalHere)} h on the ${other} one)`
-        : '';
-    // none of this shift is paid on this check, but a normal night would have put some hours here
-    if ((d.status === 'worked' || d.status === 'pto' || d.status === 'sick' || d.status === 'holiday') && hrs > 0 && hoursHere <= 0.005 && normalHere > 0.005) {
-      adjustments.push({
-        date: d.date,
-        label: `Paid on the ${other === 'next' ? 'Next' : 'Previous'} Check`,
-        detail: `${when} · all ${round2(hrs)} h were paid on the ${other} check. A normal night puts ${normalHere} h on this one, so they come off here.`,
-        amount: diffIn,
-        kind: 'rate',
-      });
-      continue;
-    }
+    const part = partial ? ` (${hoursHere} h on this check, the rest on the ${other} one)` : '';
     if (d.status === 'missed' || (d.status === 'off' && d.scheduled)) {
       const hrsHere = round2(normalShift * ((inPeriod(d.date) ? normalPre : 0) + (inPeriod(next) ? 1 - normalPre : 0)));
       const split = sp.overnight && (!inPeriod(d.date) || !inPeriod(next));
