@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronLeft, ChevronRight, Settings as SettingsIcon } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Settings as SettingsIcon } from 'lucide-react';
 import { isCanada } from '../../core/canada';
 import type { AppData } from '../../data/useData';
 import type { GoTo } from '../App';
@@ -15,6 +15,7 @@ import { setSavingsOverride } from '../../data/actions';
 
 export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
   const [back, setBack] = useState(0); // looking at an earlier paycheck's plan
+  const [ahead, setAhead] = useState(false); // the next paycheck's stretch, opened
   const { plan, essentials, upcoming } = data;
   const recurring = detectRecurring(data.txns, data.bills, data.today).slice(0, 6);
   const monthly = monthlyBillsTotal(data.bills);
@@ -27,100 +28,132 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
       </div>
     );
 
+  const isPayday = data.coverage.nextPayday === data.today;
+  const planCard = (
+    <div className="card">
+      <div className="card-head">
+        <div>
+          <div className="eyebrow">Paycheck Plan · {fmtDay(upcoming.period.payday)}</div>
+          <div className="small muted">
+            {usd(plan.net)} {data.paychecks.get(upcoming.period.start)?.actualNet != null ? 'take-home from your stub' : 'expected take-home'}
+          </div>
+        </div>
+        <button className="btn ghost small" onClick={() => setBack(1)} aria-label="Earlier paychecks">
+          <ChevronLeft /> Earlier
+        </button>
+      </div>
+      <SplitBar
+        total={plan.net}
+        parts={[
+          {
+            key: 'bills',
+            label: 'Bills',
+            value: plan.bills,
+            color: 'var(--sapphire)',
+            hint: plan.billsTopUp
+              ? `Into ${data.coverage.bills?.account.name ?? 'your Bills Account'} · covers bills through ${fmtShort(data.coverage.followingPayday)}`
+              : data.settings.budget.billsMode === 'due_dates'
+                ? `Due by ${fmtShort(addDays(data.afterUpcoming.payday, -1))}`
+                : 'Even share of monthly bills',
+          },
+          {
+            key: 'you',
+            label: 'Your Money',
+            value: plan.essentials + Math.max(0, plan.personal),
+            color: 'var(--amethyst)',
+            hint: `${usd(plan.essentials, true)} groceries, gas & basics · ${usd(Math.max(0, plan.personal), true)} to enjoy (${usd(plan.personalPerDay)}/day)`,
+          },
+          { key: 'save', label: 'Savings', value: plan.savings, color: 'var(--jade)', hint: `${pebbles(plan.savings)} pebbles · ${Math.round(plan.savingsRate * 100)}%` },
+        ]}
+      />
+      {plan.available > 0 && (
+        <div className="mt-l">
+          <div className="row between small">
+            <span className="strong">Savings This Check</span>
+            <span className="num">
+              {usd(plan.savings, true)}
+              {override != null && (
+                <button className="btn ghost small" onClick={() => void setSavingsOverride(upcoming.period, upcoming.net, upcoming.gross.gross, null)}>
+                  Use suggestion ({usd(plan.savingsSuggested, true)})
+                </button>
+              )}
+            </span>
+          </div>
+          <input
+            className="range"
+            type="range"
+            min={0}
+            max={Math.max(0, Math.floor(plan.available))}
+            step={5}
+            value={plan.savings}
+            aria-label="Savings this paycheck"
+            onChange={(e) => void setSavingsOverride(upcoming.period, upcoming.net, upcoming.gross.gross, Number(e.target.value))}
+          />
+          <div className="row between tiny muted">
+            <span>More for you</span>
+            <span>More pebbles</span>
+          </div>
+        </div>
+      )}
+      {plan.notes.map((n) => (
+        <p key={n} className="small ink2 mt">
+          {n}
+        </p>
+      ))}
+      {plan.allocations.length > 0 && (
+        <div className="mt">
+          <div className="eyebrow" style={{ marginBottom: 4 }}>
+            Savings Goes To
+          </div>
+          {plan.allocations.map((a) => {
+            const g = data.goals.find((x) => x.id === a.goalId);
+            return (
+              <div key={a.goalId} className="row" style={{ padding: '5px 0' }}>
+                {g && <GemIcon gem={g.gem} size={16} />}
+                <span className="grow">
+                  {g?.name} <span className="tiny muted">· {a.reason}</span>
+                </span>
+                <span className="amount small">+{pebbles(a.amount)}</span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <div>
-      <CoverageCard data={data} />
-      <div className="mt" />
-      <div className="card">
-        <div className="card-head">
-          <div>
-            <div className="eyebrow">Paycheck Plan · {fmtDay(upcoming.period.payday)}</div>
-            <div className="small muted">
-              {usd(plan.net)} {data.paychecks.get(upcoming.period.start)?.actualNet != null ? 'take-home from your stub' : 'expected take-home'}
-            </div>
-          </div>
-          <button className="btn ghost small" onClick={() => setBack(1)} aria-label="Earlier paychecks">
-            <ChevronLeft /> Earlier
+      {isPayday ? (
+        <>
+          <CoverageCard data={data} />
+          <div className="mt" />
+          {planCard}
+        </>
+      ) : (
+        <>
+          <CoverageCard data={data} part="now" />
+          <button className="link-btn small mt" onClick={() => setBack(1)}>
+            See This Paycheck’s Plan
           </button>
-        </div>
-        <SplitBar
-          total={plan.net}
-          parts={[
-            {
-              key: 'bills',
-              label: 'Bills',
-              value: plan.bills,
-              color: 'var(--sapphire)',
-              hint: plan.billsTopUp
-                ? `Into ${data.coverage.bills?.account.name ?? 'your Bills Account'} · covers bills through ${fmtShort(data.coverage.followingPayday)}`
-                : data.settings.budget.billsMode === 'due_dates'
-                  ? `Due by ${fmtShort(addDays(data.afterUpcoming.payday, -1))}`
-                  : 'Even share of monthly bills',
-            },
-            {
-              key: 'you',
-              label: 'Your Money',
-              value: plan.essentials + Math.max(0, plan.personal),
-              color: 'var(--amethyst)',
-              hint: `${usd(plan.essentials, true)} groceries, gas & basics · ${usd(Math.max(0, plan.personal), true)} to enjoy (${usd(plan.personalPerDay)}/day)`,
-            },
-            { key: 'save', label: 'Savings', value: plan.savings, color: 'var(--jade)', hint: `${pebbles(plan.savings)} pebbles · ${Math.round(plan.savingsRate * 100)}%` },
-          ]}
-        />
-        {plan.available > 0 && (
-          <div className="mt-l">
-            <div className="row between small">
-              <span className="strong">Savings This Check</span>
-              <span className="num">
-                {usd(plan.savings, true)}
-                {override != null && (
-                  <button className="btn ghost small" onClick={() => void setSavingsOverride(upcoming.period, upcoming.net, upcoming.gross.gross, null)}>
-                    Use suggestion ({usd(plan.savingsSuggested, true)})
-                  </button>
-                )}
-              </span>
+          <button className="card mt row between" style={{ width: '100%', textAlign: 'left' }} onClick={() => setAhead(!ahead)} aria-expanded={ahead}>
+            <div>
+              <div className="eyebrow">
+                Look Ahead · {fmtShort(data.coverage.nextPayday)} → {fmtShort(data.coverage.followingPayday)}
+              </div>
+              <div className="small muted">The next paycheck: what goes to bills, savings and you</div>
             </div>
-            <input
-              className="range"
-              type="range"
-              min={0}
-              max={Math.max(0, Math.floor(plan.available))}
-              step={5}
-              value={plan.savings}
-              aria-label="Savings this paycheck"
-              onChange={(e) => void setSavingsOverride(upcoming.period, upcoming.net, upcoming.gross.gross, Number(e.target.value))}
-            />
-            <div className="row between tiny muted">
-              <span>More for you</span>
-              <span>More pebbles</span>
-            </div>
-          </div>
-        )}
-        {plan.notes.map((n) => (
-          <p key={n} className="small ink2 mt">
-            {n}
-          </p>
-        ))}
-        {plan.allocations.length > 0 && (
-          <div className="mt">
-            <div className="eyebrow" style={{ marginBottom: 4 }}>
-              Savings Goes To
-            </div>
-            {plan.allocations.map((a) => {
-              const g = data.goals.find((x) => x.id === a.goalId);
-              return (
-                <div key={a.goalId} className="row" style={{ padding: '5px 0' }}>
-                  {g && <GemIcon gem={g.gem} size={16} />}
-                  <span className="grow">
-                    {g?.name} <span className="tiny muted">· {a.reason}</span>
-                  </span>
-                  <span className="amount small">+{pebbles(a.amount)}</span>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+            {ahead ? <ChevronUp size={18} className="muted" /> : <ChevronDown size={18} className="muted" />}
+          </button>
+          {ahead && (
+            <>
+              <CoverageCard data={data} part="ahead" />
+              <div className="mt" />
+              {planCard}
+            </>
+          )}
+        </>
+      )}
 
       <div className="grid two mt">
         <button className="card action-card" onClick={() => go('budget', 'bills')}>

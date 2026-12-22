@@ -403,7 +403,10 @@ export function GuidelinesCard({ data }: { data: AppData }) {
 
 /** Before payday: is what's in checking enough for the bills still due, plus groceries and gas? */
 
-export function CoverageCard({ data, compact }: { data: AppData; compact?: boolean }) {
+/** The Bills card. `part` 'now': today until the next paycheck; 'ahead': from the next paycheck to the one after. */
+export function CoverageCard({ data, compact, part }: { data: AppData; compact?: boolean; part?: 'now' | 'ahead' }) {
+  const showNow = part !== 'ahead';
+  const showAhead = part !== 'now';
   const [open, setOpen] = useState(!compact);
   const c = data.coverage;
   const b = c.bills;
@@ -422,7 +425,8 @@ export function CoverageCard({ data, compact }: { data: AppData; compact?: boole
   const ahead = round2(planned - b.topUp);
   const before = b.bills.filter((x) => x.beforePayday && !x.paid);
   const after = b.bills.filter((x) => !x.beforePayday && !x.paid);
-  const tone = b.status === 'short' ? 'bad' : b.status === 'topup' ? 'warn' : 'good';
+  const shown = b.bills.filter((x) => (part === 'now' ? x.beforePayday : part === 'ahead' ? !x.beforePayday : true));
+  const tone = part === 'now' ? (b.shortNow > 0 ? 'bad' : 'good') : b.status === 'short' ? 'bad' : b.status === 'topup' ? 'warn' : 'good';
   const name = (a: Account) => `${a.institution && !a.name.includes(a.institution) ? `${a.institution} ` : ''}${a.name}`;
   const cover = Math.ceil(b.shortNow / 5) * 5;
   // DailyPay, only as a last resort and only the minimum: what's short after what the Spending account can give
@@ -456,18 +460,24 @@ export function CoverageCard({ data, compact }: { data: AppData; compact?: boole
   };
   return (
     <div className={`card coverage cov-${tone} mt`}>
-      <div className="eyebrow">{st ? 'Bills · Same Every Check' : `Bills Through ${through}`}</div>
+      <div className="eyebrow">{part === 'now' ? `Bills Until ${next}` : st ? 'Bills · Same Every Check' : `Bills Through ${through}`}</div>
       <div className={`strong ${b.status === 'short' ? 'bad' : ''}`} style={{ fontSize: 17, marginTop: 2 }}>
-        {b.status === 'short'
-          ? `Short ${usd(b.shortNow)} for Bills Before ${next}`
-          : st
-            ? `${usd(st.perCheck, true)} to ${b.account.name} Every Check`
-            : b.status === 'topup'
-              ? `Move ${usd(planned, true)} to ${b.account.name} From ${NextCheck} Check`
-              : `${b.account.name} Covers Every Bill Through ${through}`}
+        {part === 'now'
+          ? b.shortNow > 0
+            ? `Short ${usd(b.shortNow)} for Bills Before ${next}`
+            : before.length
+              ? `${b.account.name} Covers Every Bill Until ${next}`
+              : `No More Bills Until ${next}`
+          : b.status === 'short'
+            ? `Short ${usd(b.shortNow)} for Bills Before ${next}`
+            : st
+              ? `${usd(st.perCheck, true)} to ${b.account.name} Every Check`
+              : b.status === 'topup'
+                ? `Move ${usd(planned, true)} to ${b.account.name} From ${NextCheck} Check`
+                : `${b.account.name} Covers Every Bill Through ${through}`}
       </div>
-      {st && b.status !== 'short' && <SteadyBreakdown st={st} balance={b.balance} />}
-      {st?.stillShort && b.status !== 'short' && (
+      {showAhead && st && b.status !== 'short' && <SteadyBreakdown st={st} balance={b.balance} />}
+      {showAhead && st?.stillShort && b.status !== 'short' && (
         <p className="small" style={{ margin: '8px 0 0' }}>
           To keep the top-up small, {st.stillShort.name} on {fmtShort(st.stillShort.date)} would still be <strong>{usd(st.stillShort.amount, true)}</strong> short. Move that in from{' '}
           {data.goalsAccount?.name ?? 'savings'} or Spending before then, or tap Already Paid below if it’s been taken out.
@@ -479,7 +489,7 @@ export function CoverageCard({ data, compact }: { data: AppData; compact?: boole
           <span className="num strong">{usd(b.balance)}</span>
         </div>
         {flNote(b.account)}
-        {!(isToday && !before.length) && (
+        {showNow && !(isToday && !before.length) && (
           <div className="row between small">
             <span>
               {isToday ? `Bills still due before today` : `Bills before ${next}`} ({before.length})
@@ -487,14 +497,28 @@ export function CoverageCard({ data, compact }: { data: AppData; compact?: boole
             <span className="num">{b.dueBeforePayday ? `−${usd(b.dueBeforePayday)}` : usd(0)}</span>
           </div>
         )}
-        <div className="row between small">
-          <span>
-            Bills {isToday ? 'today' : next} → {through} ({after.length})
-          </span>
-          <span className="num">{b.dueNextCycle ? `−${usd(b.dueNextCycle)}` : usd(0)}</span>
-        </div>
+        {showAhead && (
+          <div className="row between small">
+            <span>
+              Bills {isToday ? 'today' : next} → {through} ({after.length})
+            </span>
+            <span className="num">{b.dueNextCycle ? `−${usd(b.dueNextCycle)}` : usd(0)}</span>
+          </div>
+        )}
         <div className="divider" style={{ margin: '6px 0' }} />
-        {b.status === 'ok' ? (
+        {part === 'now' ? (
+          b.shortNow > 0 ? (
+            <div className="row between small">
+              <span className="strong">Needed before {next}</span>
+              <span className="num strong bad">{usd(b.shortNow)}</span>
+            </div>
+          ) : (
+            <div className="row between small">
+              <span className="strong">Left after them</span>
+              <span className="num strong good">{usd(round2(b.balance - b.dueBeforePayday))}</span>
+            </div>
+          )
+        ) : b.status === 'ok' ? (
           <div className="row between small">
             <span className="strong">Extra in the account</span>
             <span className="num strong good">{usd(b.extra)}</span>
@@ -516,13 +540,13 @@ export function CoverageCard({ data, compact }: { data: AppData; compact?: boole
           </>
         )}
       </div>
-      {b.status === 'short' && dp && dpBills > 0 && (
+      {showNow && b.status === 'short' && dp && dpBills > 0 && (
         <p className="small" style={{ margin: '8px 0 0' }}>
           <strong>Last resort, if it’s due before a transfer would land:</strong> take just <strong>{usd(dpBills)}</strong> from DailyPay, the least that covers it (about {usd(dp.fee)} fee; it comes
           out of your next check).
         </p>
       )}
-      {b.status === 'short' && (
+      {showNow && b.status === 'short' && (
         <p className="small ink2" style={{ margin: '8px 0 0' }}>
           {sp && sp.balance >= cover
             ? `Move ${usd(cover, true)} from ${sp.account.name} to ${b.account.name} now so nothing bounces. `
@@ -531,7 +555,7 @@ export function CoverageCard({ data, compact }: { data: AppData; compact?: boole
               : `Move what you can into ${b.account.name}, and if a bill allows it, pay it the day after payday. `}
         </p>
       )}
-      {!st && b.status === 'topup' && b.shortNow === 0 && (
+      {showAhead && !st && b.status === 'topup' && b.shortNow === 0 && (
         <p className="small ink2" style={{ margin: '8px 0 0' }}>
           {before.length ? `Everything due before ${next} is covered. ` : ''}
           {!chosen ? (
@@ -544,13 +568,13 @@ export function CoverageCard({ data, compact }: { data: AppData; compact?: boole
           )}
         </p>
       )}
-      {!st && b.status === 'ok' && (
+      {showAhead && !st && b.status === 'ok' && (
         <p className="small ink2" style={{ margin: '8px 0 0' }}>
           Nothing from {nextCheck} check has to go to bills, so the payday plan leaves it for savings and you.
         </p>
       )}
 
-      {sp && (
+      {showNow && sp && (
         <>
           <div className="eyebrow mt">Spending Until {next}</div>
           <div className="coverage-math mt-s">
@@ -568,14 +592,14 @@ export function CoverageCard({ data, compact }: { data: AppData; compact?: boole
         </>
       )}
 
-      {b.bills.length > 0 && (
+      {shown.length > 0 && (
         <>
           <button className="link-btn small mt" onClick={() => setOpen(!open)}>
-            {open ? 'Hide Bills' : `Show the ${b.bills.length} Bill${b.bills.length === 1 ? '' : 's'}`}
+            {open ? 'Hide Bills' : `Show the ${shown.length} Bill${shown.length === 1 ? '' : 's'}`}
           </button>
           {open && (
             <div className="list mt-s">
-              {b.bills.map((x) => (
+              {shown.map((x) => (
                 <div key={`${x.bill.id}${x.date}`} className="row between small" style={{ padding: '4px 0', opacity: x.paid ? 0.55 : 1 }}>
                   <span>
                     {x.paid ? '✓ ' : ''}
