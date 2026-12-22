@@ -21,6 +21,7 @@ import { SplitBar } from './charts';
 import { Field, GemIcon, NumberInput, Segmented, Sheet, useToast } from './components';
 import { store } from '../data/store';
 import { saveBill, saveSettings } from '../data/actions';
+import { paidByHand } from '../core/coverage';
 import { setGoalSplit } from '../core/savingsAccount';
 import { round2 } from '../core/money';
 import { actualView } from '../core/actual';
@@ -608,15 +609,21 @@ export function CoverageCard({ data, compact, part }: { data: AppData; compact?:
                   </span>
                   <span className="row" style={{ gap: 8 }}>
                     <span className="num">{x.paid ? 'paid' : usd(x.amount)}</span>
-                    {(!x.paid || (x.bill.paidThrough && x.date <= x.bill.paidThrough)) && (
-                      <button
-                        className="link-btn tiny"
-                        onClick={() => void saveBill({ ...x.bill, paidThrough: x.paid ? addDays(x.date, -1) : x.date })}
-                        aria-label={x.paid ? `Undo: ${x.bill.name} not paid yet` : `${x.bill.name} is already paid`}
-                      >
-                        {x.paid ? 'Undo' : 'Already Paid'}
-                      </button>
-                    )}
+                    <button
+                      className="link-btn tiny"
+                      onClick={() =>
+                        void saveBill(
+                          !x.paid
+                            ? { ...x.bill, paidThrough: x.date, notPaidFor: null }
+                            : paidByHand(x.bill, x.date)
+                              ? { ...x.bill, paidThrough: addDays(x.date, -1) }
+                              : { ...x.bill, notPaidFor: x.date },
+                        )
+                      }
+                      aria-label={x.paid ? `${x.bill.name} isn’t paid yet` : `${x.bill.name} is already paid`}
+                    >
+                      {!x.paid ? 'Already Paid' : paidByHand(x.bill, x.date) ? 'Undo' : 'Not Paid'}
+                    </button>
                   </span>
                 </div>
               ))}

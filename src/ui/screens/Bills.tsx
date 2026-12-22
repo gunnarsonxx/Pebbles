@@ -10,7 +10,7 @@ import { CATEGORIES, categoryOf } from '../../core/categories';
 import { addDays, addMonths, dayOfWeek, diffDays, dowName, fmtDay, fmtMonth, fmtShort, makeDate, daysInMonth, relativeDays, today as todayISO } from '../../core/dates';
 import { usd } from '../../core/money';
 import { billsCalendar } from '../../core/ics';
-import { billPaid, cashAmount, earlyWindow } from '../../core/coverage';
+import { billPaid, cashAmount, earlyWindow, paidByHand } from '../../core/coverage';
 import { deleteBill, dismissInsight, newBill, saveBill } from '../../data/actions';
 import { looksVariable, ym } from '../../core/billPrompt';
 import { openTextFile } from '../../platform/files';
@@ -234,7 +234,7 @@ export function BillsView({ data }: { data: AppData }) {
               const next = b.active && !done(b) ? billDueDates(b, t, addDays(t, 400))[0] : undefined;
               const soon = next && next <= addDays(t, earlyWindow(b)) ? next : undefined;
               const paid = soon ? billPaid(b, soon, data.txns, t, data.bills) : false;
-              const byHand = !!(soon && b.paidThrough && soon <= b.paidThrough);
+              const byHand = !!soon && paidByHand(b, soon);
               return (
                 <div key={b.id} className="list-item" style={{ padding: 0, ...(!b.active || done(b) ? { opacity: 0.5 } : {}) }}>
                   <button className="row grow" style={{ gap: 12, background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: '10px 0', minWidth: 0 }} onClick={() => setEditing(b)}>
@@ -251,9 +251,13 @@ export function BillsView({ data }: { data: AppData }) {
                     </div>
                     <div className="amount">{usd(b.amount)}</div>
                   </button>
-                  {soon && (!paid || byHand) && (
-                    <button className="btn small ghost" style={{ marginLeft: 8, flexShrink: 0 }} onClick={() => void saveBill({ ...b, paidThrough: byHand ? addDays(soon, -1) : soon })}>
-                      {byHand ? 'Undo' : 'Already Paid'}
+                  {soon && (
+                    <button
+                      className="btn small ghost"
+                      style={{ marginLeft: 8, flexShrink: 0 }}
+                      onClick={() => void saveBill(!paid ? { ...b, paidThrough: soon, notPaidFor: null } : byHand ? { ...b, paidThrough: addDays(soon, -1) } : { ...b, notPaidFor: soon })}
+                    >
+                      {!paid ? 'Already Paid' : byHand ? 'Undo' : 'Not Paid'}
                     </button>
                   )}
                 </div>

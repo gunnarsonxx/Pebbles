@@ -58,3 +58,30 @@ describe('the top-up never takes most of a check', () => {
     expect(st.stillShort!.amount).toBeGreaterThan(0);
   });
 });
+
+describe('it doesn’t mark a bill paid by someone else’s charge', () => {
+  const subs = (id: string, amount: number, day: number, extra: Partial<Bill> = {}) => bill(id, amount, day, { category: 'subscriptions', ...extra });
+  const all = [subs('Discord', 9.99, 24), subs('Spotify', 11.99, 10), subs('Lemonade Renters', 12.5, 20, { matchPattern: 'LEMONADE', category: 'insurance' }), subs('Lemonade Pet', 31.2, 20, { matchPattern: 'LEMONADE', category: 'insurance' })];
+  const discord = all[0];
+  const renters = all[2];
+  const pet = all[3];
+  it('Discord last paid Nov 24 isn’t paid for Dec 24 by another subscription that costs about the same', () => {
+    const txns = [tx('2026-11-24', -9.99, 'DISCORD* NITRO', 'subscriptions'), tx('2026-12-10', -10.8, 'CRUNCHYROLL', 'subscriptions'), tx('2026-12-10', -11.99, 'SPOTIFY', 'subscriptions')];
+    expect(billPaid(discord, '2026-12-24', txns, '2026-12-22', all)).toBe(false);
+  });
+  it('two Lemonade bills: one charge pays the one it matches by amount, not both', () => {
+    const txns = [tx('2026-12-19', -12.5, 'LEMONADE INSURANCE', 'insurance')];
+    expect(billPaid(renters, '2026-12-20', txns, '2026-12-22', all)).toBe(true);
+    expect(billPaid(pet, '2026-12-20', txns, '2026-12-22', all)).toBe(false);
+    const both = [...txns, tx('2026-12-19', -31.2, 'LEMONADE INSURANCE', 'insurance')];
+    expect(billPaid(pet, '2026-12-20', both, '2026-12-22', all)).toBe(true);
+  });
+  it('Not Paid overrides a payment Pebbles thought was it', () => {
+    const txns = [tx('2026-12-19', -12.5, 'LEMONADE INSURANCE', 'insurance')];
+    expect(billPaid({ ...renters, notPaidFor: '2026-12-20' }, '2026-12-20', txns, '2026-12-22', all)).toBe(false);
+  });
+  it('rent by Venmo still counts', () => {
+    const r = bill('Rent', 875.95, 1, { toRoommate: true });
+    expect(billPaid(r, '2027-01-01', [tx('2026-12-20', -876, 'VENMO PAYMENT', 'transfer')], '2026-12-22', [r, ...all])).toBe(true);
+  });
+});

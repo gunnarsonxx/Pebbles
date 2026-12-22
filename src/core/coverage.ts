@@ -4,7 +4,7 @@
 //  • the Spending account is for everything else: what's in it, minus groceries and gas until
 //    payday, is what's yours. Bills money is never counted as spending money.
 import { billDueDates, roommateTransfer, yourAmount } from './budget';
-import { matchesBill } from './analytics';
+import { PAY_APPS } from './analytics';
 import { addDays, diffDays, addMonths } from './dates';
 import { round2 } from './money';
 import type { Account, Bill, ISODate, Transaction } from './types';
@@ -126,16 +126,48 @@ const PERIOD_DAYS: Record<Bill['frequency'], number> = { weekly: 7, biweekly: 14
 export const earlyWindow = (b: Bill) => Math.min(25, Math.floor(PERIOD_DAYS[b.frequency] * 0.6));
 
 /**
- * Has this due date's payment already come out? You said so (Already Paid), or a matching payment came out any time
- * from well before it was due (18 days for a monthly bill) up to today.
+ * How well a payment fits a bill (lower is better), or null if it isn't that bill. Its name in the description, ranked
+ * by how close the amount is (so two bills from one company, like two Lemonade policies, each get their own charge);
+ * or, without the name, nearly the exact amount (within 2%, at least 50¢) in the bill's category, or by Venmo/Zelle for
+ * rent you send your roommate.
+ */
+function billFit(t: Transaction, b: Bill, bills: Bill[]): number | null {
+  if (t.amount >= 0 || t.excluded) return null;
+  const expected = cashAmount(b, bills);
+  const amt = Math.abs(t.amount);
+  const off = expected > 0 ? Math.abs(amt - expected) / expected : 1;
+  const pat = (b.matchPattern || b.name).toUpperCase();
+  if (pat.length >= 3 && t.description.toUpperCase().includes(pat)) return off;
+  if (expected <= 0 || Math.abs(amt - expected) > Math.max(0.5, expected * 0.02)) return null;
+  return t.category === b.category || (!!b.toRoommate && PAY_APPS.test(t.description)) ? 1 + off : null;
+}
+
+/**
+ * Has this due date's payment already come out? You said so (Already Paid), or a payment that fits it came out any
+ * time from well before it was due (18 days for a monthly bill) up to today, and it doesn't fit another bill better.
+ * You can always say it isn't (Not Paid).
  */
 export function billPaid(b: Bill, due: ISODate, txns: Transaction[], today: ISODate, bills: Bill[]): boolean {
+  if (b.notPaidFor === due) return false;
   if (b.paidThrough && due <= b.paidThrough) return true;
   const early = earlyWindow(b);
   if (due > addDays(today, early)) return false;
   const from = addDays(due, -early);
-  return txns.some((t) => t.date >= from && t.date <= today && !t.excluded && matchesBill(t, b, cashAmount(b, bills)));
+  const others = bills.filter((x) => x.active && x.id !== b.id);
+  return txns.some((t) => {
+    if (t.date < from || t.date > today) return false;
+    const fit = billFit(t, b, bills);
+    if (fit == null) return false;
+    // another bill it fits better (same company, closer amount; or its name vs only an amount here) gets it
+    return !others.some((o) => {
+      const f = billFit(t, o, bills);
+      return f != null && f < fit - 1e-9;
+    });
+  });
 }
+
+/** Paid by your say-so (Already Paid), not by a payment Pebbles found. */
+export const paidByHand = (b: Bill, due: ISODate) => !!(b.paidThrough && due <= b.paidThrough) && b.notPaidFor !== due;
 
 const ceil5 = (v: number) => Math.ceil(Math.max(0, v) / 5 - 1e-9) * 5;
 

@@ -505,6 +505,7 @@ export interface Bill {
   amountReminder?: import('./billPrompt').AmountReminder | null; // ask for the new amount each month (utilities)
   installments?: { first: ISODate; count: number } | null; // temporary (Pay in 4, a payment plan): this many payments from `first`, then it's done
   paidThrough?: ISODate | null; // you said it's already been taken out, for every due date up to this one
+  notPaidFor?: ISODate | null; // you said this due date isn't paid, whatever payment Pebbles thought was it
 }
 
 export type GemName =

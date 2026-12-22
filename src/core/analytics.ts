@@ -178,7 +178,7 @@ export function detectRecurring(txns: Transaction[], bills: Bill[] = [], asOf?: 
 }
 
 /** Does a transaction look like a payment of this bill? */
-const PAY_APPS = /VENMO|ZELLE|CASH ?APP|SQUARE CASH|PAYPAL|APPLE CASH/i;
+export const PAY_APPS = /VENMO|ZELLE|CASH ?APP|SQUARE CASH|PAYPAL|APPLE CASH/i;
 
 /**
  * Is this payment that bill? Its name (or what it shows up as) in the description; or, when you know what it should
