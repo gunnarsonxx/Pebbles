@@ -590,6 +590,11 @@ function BudgetSection({ s, set }: { s: Settings; set: (f: (s: Settings) => Sett
           onChange={(v) => up({ billsMode: v })}
         />
       </Field>
+      {b.billsMode === 'even' && (
+        <Field label="Most a Buffer Top-Up Adds to One Check" hint="Leave empty for about 10% of your take-home. A lower limit just makes the top-up run for more checks; bills still get paid">
+          <NumberInput value={b.maxTopUp ?? null} onChange={(v) => up({ maxTopUp: v && v > 0 ? v : null })} prefix="$" />
+        </Field>
+      )}
       <div className="form-grid two">
         <Field label="Emergency Fund Goal" hint="Months of bills + essentials">
           <NumberInput value={b.emergencyMonths} onChange={(v) => up({ emergencyMonths: Math.max(1, v ?? 3) })} suffix="mo" />

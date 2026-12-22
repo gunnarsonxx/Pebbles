@@ -8,6 +8,16 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: 9,
+    date: '2026-12-22',
+    title: 'Bills paid early, and gentler top-ups',
+    items: [
+      'A bill taken out before its due date now counts as paid (up to 18 days early for a monthly bill), so it isn’t counted twice.',
+      'Every bill has an Already Paid button when it’s coming up (Budget → Bills, and the Bills card’s list). Undo if you tapped it by mistake.',
+      'A buffer top-up never adds more than about 10% of your take-home to one check; it runs a little longer instead. Change the limit in Settings → Budget.',
+    ],
+  },
+  {
     id: 8,
     date: '2026-12-10',
     title: 'Full Setup Guide',

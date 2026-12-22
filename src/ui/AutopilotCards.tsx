@@ -20,14 +20,14 @@ import {
 import { SplitBar } from './charts';
 import { Field, GemIcon, NumberInput, Segmented, Sheet, useToast } from './components';
 import { store } from '../data/store';
-import { saveSettings } from '../data/actions';
+import { saveBill, saveSettings } from '../data/actions';
 import { setGoalSplit } from '../core/savingsAccount';
 import { round2 } from '../core/money';
 import { actualView } from '../core/actual';
 import type { Account, Goal } from '../core/types';
 import type { AppData } from '../data/useData';
 import { setBonusMove, setMove } from '../data/autopilot';
-import { fmtDay, fmtDayOrd, fmtShort } from '../core/dates';
+import { addDays, fmtDay, fmtDayOrd, fmtShort } from '../core/dates';
 import { pebbles, usd } from '../core/money';
 import { minimumAdvance } from '../core/dailypay';
 import { COMMUNITY, MARCUS_REFERRAL } from '../core/edition';
@@ -467,6 +467,12 @@ export function CoverageCard({ data, compact }: { data: AppData; compact?: boole
               : `${b.account.name} Covers Every Bill Through ${through}`}
       </div>
       {st && b.status !== 'short' && <SteadyBreakdown st={st} balance={b.balance} />}
+      {st?.stillShort && b.status !== 'short' && (
+        <p className="small" style={{ margin: '8px 0 0' }}>
+          To keep the top-up small, {st.stillShort.name} on {fmtShort(st.stillShort.date)} would still be <strong>{usd(st.stillShort.amount, true)}</strong> short. Move that in from{' '}
+          {data.goalsAccount?.name ?? 'savings'} or Spending before then, or tap Already Paid below if it’s been taken out.
+        </p>
+      )}
       <div className="coverage-math mt-s">
         <div className="row between small">
           <span>{name(b.account)} now</span>
@@ -576,7 +582,18 @@ export function CoverageCard({ data, compact }: { data: AppData; compact?: boole
                     {x.bill.name} · {fmtDay(x.date)}
                     {x.bill.toRoommate ? ' · to roommate' : ''}
                   </span>
-                  <span className="num">{x.paid ? 'paid' : usd(x.amount)}</span>
+                  <span className="row" style={{ gap: 8 }}>
+                    <span className="num">{x.paid ? 'paid' : usd(x.amount)}</span>
+                    {(!x.paid || (x.bill.paidThrough && x.date <= x.bill.paidThrough)) && (
+                      <button
+                        className="link-btn tiny"
+                        onClick={() => void saveBill({ ...x.bill, paidThrough: x.paid ? addDays(x.date, -1) : x.date })}
+                        aria-label={x.paid ? `Undo: ${x.bill.name} not paid yet` : `${x.bill.name} is already paid`}
+                      >
+                        {x.paid ? 'Undo' : 'Already Paid'}
+                      </button>
+                    )}
+                  </span>
                 </div>
               ))}
             </div>

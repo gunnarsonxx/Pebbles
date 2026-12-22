@@ -89,6 +89,8 @@ export interface SteadyPlan {
   average: number; // the bills' true average per check over the year
   /** the account has less than it should right now (money used for something else, a bill taken early): put it back */
   catchUp: { total: number; perCheck: number; checks: number } | null;
+  /** even with the top-up (capped per check), this bill wouldn't fully clear: move this much in before it */
+  stillShort: { date: ISODate; name: string; amount: number } | null;
   shouldHave: number; // what the account should hold right now for every bill to clear on time with the cushion
   ahead: number; // how much more than that it holds
   lowest: number; // the lowest the account gets over the next 12 months, putting in perCheck each payday (at least the cushion)
@@ -119,6 +121,22 @@ export interface SteadyPlan {
   cycles: { payday: ISODate; deposit: number; bills: { name: string; date: ISODate; amount: number }[]; after: number; lowest: number }[];
 }
 
+const PERIOD_DAYS: Record<Bill['frequency'], number> = { weekly: 7, biweekly: 14, monthly: 30, quarterly: 91, semiannual: 182, yearly: 365 };
+/** How early a bill's payment can come out and still count for that due date. */
+export const earlyWindow = (b: Bill) => Math.min(25, Math.floor(PERIOD_DAYS[b.frequency] * 0.6));
+
+/**
+ * Has this due date's payment already come out? You said so (Already Paid), or a matching payment came out any time
+ * from well before it was due (18 days for a monthly bill) up to today.
+ */
+export function billPaid(b: Bill, due: ISODate, txns: Transaction[], today: ISODate, bills: Bill[]): boolean {
+  if (b.paidThrough && due <= b.paidThrough) return true;
+  const early = earlyWindow(b);
+  if (due > addDays(today, early)) return false;
+  const from = addDays(due, -early);
+  return txns.some((t) => t.date >= from && t.date <= today && !t.excluded && matchesBill(t, b, cashAmount(b, bills)));
+}
+
 const ceil5 = (v: number) => Math.ceil(Math.max(0, v) / 5 - 1e-9) * 5;
 
 /**
@@ -141,6 +159,8 @@ export function steadyBillsPlan(opts: {
   cushion?: number;
   /** a top-up already under way (its checks still to go): kept if it still works */
   prior?: { perCheck: number; checks: number; base?: number } | null;
+  /** the most a top-up may add to one check */
+  maxTopUp?: number | null;
 }): SteadyPlan {
   // never run the account right down to zero: a bill that comes in higher (utilities) still clears
   const cushion = opts.cushion ?? 50;
@@ -174,7 +194,7 @@ export function steadyBillsPlan(opts: {
   const events: { date: ISODate; amount: number; name: string }[] = [];
   for (const b of active) {
     for (const d of billDueDates(b, today, far)) {
-      const paid = d <= addDays(today, 10) && txns.some((t) => t.date >= addDays(d, -10) && t.date <= today && matchesBill(t, b, cashAmount(b, bills)));
+      const paid = billPaid(b, d, txns, today, bills);
       if (!paid) events.push({ date: d, amount: cashAmount(b, bills), name: b.name });
     }
   }
@@ -218,8 +238,8 @@ export function steadyBillsPlan(opts: {
     extra = 0;
     behindBy = 0;
   }
-  // does a top-up of `per` for `k` checks keep every bill paid with the cushion?
-  const works = (per: number, k: number) => {
+  // does a top-up of `per` for `k` checks keep every bill paid with the cushion (or, `floor` 0, just paid)?
+  const works = (per: number, k: number, floor = cushion) => {
     let bal = start;
     let pi = 0;
     for (const e of events) {
@@ -228,7 +248,7 @@ export function steadyBillsPlan(opts: {
         pi++;
       }
       bal -= e.amount;
-      if (pi > 0 && bal < cushion - 0.5) return false;
+      if (pi > 0 && bal < floor - 0.5) return false;
     }
     return true;
   };
@@ -236,18 +256,41 @@ export function steadyBillsPlan(opts: {
   if (extra > 0) {
     const p = opts.prior;
     // (only while the steady amount is the same: a bill changing means a fresh plan)
-    if (p && p.perCheck > 0 && p.checks > 0 && (p.base == null || p.base === base) && works(p.perCheck, p.checks)) {
+    const capNow = opts.maxTopUp && opts.maxTopUp > 0 ? Math.max(5, ceil5(opts.maxTopUp)) : Infinity;
+    if (p && p.perCheck > 0 && p.perCheck <= capNow && p.checks > 0 && (p.base == null || p.base === base) && works(p.perCheck, p.checks)) {
       // the plan already under way still works: keep it, so the amount stays the same from check to check
       catchUp = { total: r2(behindBy), perCheck: p.perCheck, checks: p.checks };
     } else {
-      // a new plan: the smallest steady top-up that works, for as few checks as it takes
-      const per = ceil5(extra);
+      // a new plan: the smallest steady top-up that works, for as few checks as it takes, but never more than the
+      // cap a check: past that, the $50 cushion waits (bills still clear) and the top-up just runs longer
+      const cap = opts.maxTopUp && opts.maxTopUp > 0 ? Math.max(5, ceil5(opts.maxTopUp)) : Infinity;
+      const per = Math.min(ceil5(extra), cap);
       let k = Math.max(1, Math.ceil(behindBy / per - 1e-9));
       while (k < allPaydays.length && !works(per, k)) k++;
+      if (k >= allPaydays.length) {
+        // the cushion can't be had in time at the cap: settle for every bill clearing
+        k = Math.max(1, Math.ceil(behindBy / per - 1e-9));
+        while (k < allPaydays.length && !works(per, k, 0)) k++;
+        // not even that: a bill comes before the capped top-up can catch up; it needs money moved in (stillShort)
+        if (k >= allPaydays.length) k = Math.max(1, Math.ceil((behindBy + cushion) / per - 1e-9));
+      }
       catchUp = { total: r2(behindBy), perCheck: per, checks: k };
     }
   }
   const perCheck = base + (catchUp?.perCheck ?? 0);
+  let stillShort: SteadyPlan['stillShort'] = null;
+  if (catchUp) {
+    let bal = start;
+    let pi = 0;
+    for (const e of events) {
+      while (pi < allPaydays.length && allPaydays[pi] <= e.date) {
+        bal += base + (pi < catchUp.checks ? catchUp.perCheck : 0);
+        pi++;
+      }
+      bal -= e.amount;
+      if (pi > 0 && bal < -0.5 && (!stillShort || -bal > stillShort.amount)) stillShort = { date: e.date, name: e.name, amount: r2(-bal) };
+    }
+  }
   const depositAt = (k: number) => base + (catchUp && k < catchUp.checks ? catchUp.perCheck : 0);
 
   // the lowest point, playing it out with those deposits
@@ -328,6 +371,7 @@ export function steadyBillsPlan(opts: {
     base,
     average: r2(average),
     catchUp,
+    stillShort,
     shouldHave,
     ahead: catchUp || shortNow > 0 ? 0 : r2(Math.max(0, opts.balance - shouldHave)),
     lowest: r2(lowest),
@@ -361,8 +405,8 @@ export function coverage(opts: {
     const due: DueBill[] = [];
     for (const b of bills.filter((x) => x.active)) {
       for (const d of billDueDates(b, today, followingPayday)) {
-        // paid already? a matching payment in the 10 days before it's due, up to today
-        const paid = txns.some((t) => t.date >= addDays(d, -10) && t.date <= today && matchesBill(t, b, cashAmount(b, bills)));
+        // paid already? (taken out early counts, and so does Already Paid)
+        const paid = billPaid(b, d, txns, today, bills);
         due.push({ bill: b, date: d, amount: cashAmount(b, bills), paid, beforePayday: d < nextPayday });
       }
     }
@@ -447,7 +491,7 @@ export function billsLedger(opts: {
   const events: { name: string; date: ISODate; amount: number }[] = [];
   for (const b of bills.filter((x) => x.active)) {
     for (const d of billDueDates(b, today, end)) {
-      const paid = d <= addDays(today, 10) && txns.some((t) => t.date >= addDays(d, -10) && t.date <= today && matchesBill(t, b, cashAmount(b, bills)));
+      const paid = billPaid(b, d, txns, today, bills);
       if (!paid) events.push({ name: b.name, date: d, amount: cashAmount(b, bills) });
     }
   }

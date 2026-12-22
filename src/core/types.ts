@@ -91,6 +91,7 @@ export interface BudgetSettings {
   billsAccountId?: string | null; // the account that holds bill money only
   /** a Bills account top-up in progress: kept as is while it still pays every bill on time, so the amount doesn't wobble */
   billsTopUp?: { from: string; base: number; perCheck: number; checks: number } | null;
+  maxTopUp?: number | null; // the most a buffer top-up may add to one check (default: 10% of take-home)
   spendingAccountId?: string | null; // the account for everything else
   paypalFromAccountId?: string | null; // the bank account PayPal pulls from ('paypal-balance' = PayPal's own balance)
 }
@@ -503,6 +504,7 @@ export interface Bill {
   toRoommate?: boolean; // you pay this to your roommate (e.g. rent by Venmo)
   amountReminder?: import('./billPrompt').AmountReminder | null; // ask for the new amount each month (utilities)
   installments?: { first: ISODate; count: number } | null; // temporary (Pay in 4, a payment plan): this many payments from `first`, then it's done
+  paidThrough?: ISODate | null; // you said it's already been taken out, for every due date up to this one
 }
 
 export type GemName =

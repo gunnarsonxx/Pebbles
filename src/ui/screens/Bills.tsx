@@ -10,7 +10,7 @@ import { CATEGORIES, categoryOf } from '../../core/categories';
 import { addDays, addMonths, dayOfWeek, diffDays, dowName, fmtDay, fmtMonth, fmtShort, makeDate, daysInMonth, relativeDays, today as todayISO } from '../../core/dates';
 import { usd } from '../../core/money';
 import { billsCalendar } from '../../core/ics';
-import { cashAmount } from '../../core/coverage';
+import { billPaid, cashAmount, earlyWindow } from '../../core/coverage';
 import { deleteBill, dismissInsight, newBill, saveBill } from '../../data/actions';
 import { looksVariable, ym } from '../../core/billPrompt';
 import { openTextFile } from '../../platform/files';
@@ -229,21 +229,36 @@ export function BillsView({ data }: { data: AppData }) {
         ))}
         {bills.length ? (
           <div className="list">
-            {bills.map((b) => (
-              <button key={b.id} className="list-item" onClick={() => setEditing(b)} style={!b.active || done(b) ? { opacity: 0.5 } : undefined}>
-                <CategoryIcon id={b.category} size={34} />
-                <div className="grow">
-                  <div className="strong ellipsis">{b.name}</div>
-                  <div className="tiny muted">
-                    {freqLabel(b)}
-                    {b.autopay ? ' · autopay' : ''}
-                    {b.yourSharePct != null && b.yourSharePct < 100 ? ` · your share ${b.yourSharePct}%` : ''}
-                    {b.toRoommate ? ' · paid to roommate' : ''}
-                  </div>
+            {bills.map((b) => {
+              const t = todayISO();
+              const next = b.active && !done(b) ? billDueDates(b, t, addDays(t, 400))[0] : undefined;
+              const soon = next && next <= addDays(t, earlyWindow(b)) ? next : undefined;
+              const paid = soon ? billPaid(b, soon, data.txns, t, data.bills) : false;
+              const byHand = !!(soon && b.paidThrough && soon <= b.paidThrough);
+              return (
+                <div key={b.id} className="list-item" style={{ padding: 0, ...(!b.active || done(b) ? { opacity: 0.5 } : {}) }}>
+                  <button className="row grow" style={{ gap: 12, background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: '10px 0', minWidth: 0 }} onClick={() => setEditing(b)}>
+                    <CategoryIcon id={b.category} size={34} />
+                    <div className="grow" style={{ minWidth: 0 }}>
+                      <div className="strong ellipsis">{b.name}</div>
+                      <div className="tiny muted">
+                        {freqLabel(b)}
+                        {b.autopay ? ' · autopay' : ''}
+                        {b.yourSharePct != null && b.yourSharePct < 100 ? ` · your share ${b.yourSharePct}%` : ''}
+                        {b.toRoommate ? ' · paid to roommate' : ''}
+                      </div>
+                      {soon && <div className={`tiny ${paid ? 'good' : 'muted'}`}>{paid ? `✓ Paid for ${fmtShort(soon)}` : `Next due ${fmtShort(soon)}`}</div>}
+                    </div>
+                    <div className="amount">{usd(b.amount)}</div>
+                  </button>
+                  {soon && (!paid || byHand) && (
+                    <button className="btn small ghost" style={{ marginLeft: 8, flexShrink: 0 }} onClick={() => void saveBill({ ...b, paidThrough: byHand ? addDays(soon, -1) : soon })}>
+                      {byHand ? 'Undo' : 'Already Paid'}
+                    </button>
+                  )}
                 </div>
-                <div className="amount">{usd(b.amount)}</div>
-              </button>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <p className="small muted">Add rent, utilities, phone, insurance, car payment and subscriptions. Pebbles sets aside money for each before payday.</p>

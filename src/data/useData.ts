@@ -316,6 +316,7 @@ export function computeData(version: number, today: ISODate): AppData {
           today,
           paydays: Array.from({ length: 28 }, (_, k) => periodByIndex(settings.pay, nextIdx + k).payday),
           prior: topUpPrior(settings.budget.billsTopUp, periodByIndex(settings.pay, nextIdx).payday, settings.pay),
+          maxTopUp: settings.budget.maxTopUp ?? Math.max(25, Math.round((upcoming.net * 0.1) / 5) * 5),
         })
       : null;
   if (cov.bills) cov.bills.steady = steady;
