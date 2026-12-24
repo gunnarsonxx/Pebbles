@@ -2170,32 +2170,3 @@ svg.spin {
     bottom: 24px;
   }
 }
-
-/* a bill, with its amounts dropdown underneath */
-.bill-row {
-  padding: 2px 0 8px;
-}
-.bill-row + .bill-row {
-  border-top: 1px solid var(--line);
-}
-.bill-usual {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-height: 32px;
-  margin-left: 46px;
-  padding: 0;
-  background: none;
-  border: 0;
-  color: var(--moss);
-  font-weight: 600;
-  cursor: pointer;
-}
-.bill-amounts {
-  padding: 8px 0 10px 46px;
-}
-@media (max-width: 560px) {
-  .bill-amounts {
-    padding-left: 0;
-  }
-}

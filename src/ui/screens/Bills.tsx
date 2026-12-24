@@ -23,7 +23,6 @@ export function BillsView({ data }: { data: AppData }) {
   const [month, setMonth] = useState(data.today.slice(0, 7));
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const [editing, setEditing] = useState<Bill | null>(null);
-  const [amountsFor, setAmountsFor] = useState<string | null>(null);
   const [thorough, setThorough] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const dismissed = useMemo(() => new Set([...data.dismissed].filter((d) => d.startsWith('bill:')).map((d) => d.slice(5))), [data.dismissed]);
@@ -238,43 +237,35 @@ export function BillsView({ data }: { data: AppData }) {
               const paid = soon ? billPaid(b, soon, data.txns, t, data.bills) : false;
               const byHand = !!soon && paidByHand(b, soon);
               return (
-                <div key={b.id} className="bill-row" style={!b.active || done(b) ? { opacity: 0.5 } : undefined}>
-                  <div className="row">
-                    <button className="row grow" style={{ gap: 12, background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: '10px 0', minWidth: 0 }} onClick={() => setEditing(b)}>
-                      <CategoryIcon id={b.category} size={34} />
-                      <div className="grow" style={{ minWidth: 0 }}>
-                        <div className="strong ellipsis">{b.name}</div>
-                        <div className="tiny muted">
-                          {freqLabel(b)}
-                          {b.autopay ? ' · autopay' : ''}
-                          {b.yourSharePct != null && b.yourSharePct < 100 ? ` · your share ${b.yourSharePct}%` : ''}
-                          {b.toRoommate ? ' · paid to roommate' : ''}
-                        </div>
-                        {next && onceAmount(b, next) != null && (
-                          <div className="tiny warn">
-                            {usd(amountOn(b, next))} on {fmtShort(next)} only
-                          </div>
-                        )}
-                        {soon && <div className={`tiny ${paid ? 'good' : 'muted'}`}>{paid ? `✓ Paid for ${fmtShort(soon)}` : `Next due ${fmtShort(soon)}`}</div>}
+                <div key={b.id} className="list-item" style={{ padding: 0, ...(!b.active || done(b) ? { opacity: 0.5 } : {}) }}>
+                  <button className="row grow" style={{ gap: 12, background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: '10px 0', minWidth: 0 }} onClick={() => setEditing(b)}>
+                    <CategoryIcon id={b.category} size={34} />
+                    <div className="grow" style={{ minWidth: 0 }}>
+                      <div className="strong ellipsis">{b.name}</div>
+                      <div className="tiny muted">
+                        {freqLabel(b)}
+                        {b.autopay ? ' · autopay' : ''}
+                        {b.yourSharePct != null && b.yourSharePct < 100 ? ` · your share ${b.yourSharePct}%` : ''}
+                        {b.toRoommate ? ' · paid to roommate' : ''}
                       </div>
-                      <div className="amount">{usd(b.amount)}</div>
-                    </button>
-                    {soon && (
-                      <button
-                        className="btn small ghost"
-                        style={{ marginLeft: 8, flexShrink: 0 }}
-                        onClick={() => void saveBill(!paid ? { ...b, paidThrough: soon, notPaidFor: null } : byHand ? { ...b, paidThrough: addDays(soon, -1) } : { ...b, notPaidFor: soon })}
-                      >
-                        {!paid ? 'Already Paid' : byHand ? 'Undo' : 'Not Paid'}
-                      </button>
-                    )}
-                  </div>
-                  {!done(b) && (
-                    <button className="bill-usual tiny" aria-expanded={amountsFor === b.id} aria-label={`${b.name}: usual amount`} onClick={() => setAmountsFor(amountsFor === b.id ? null : b.id)}>
-                      Usual Amount {amountsFor === b.id ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                      {next && onceAmount(b, next) != null && (
+                        <div className="tiny warn">
+                          {usd(amountOn(b, next))} on {fmtShort(next)} only
+                        </div>
+                      )}
+                      {soon && <div className={`tiny ${paid ? 'good' : 'muted'}`}>{paid ? `✓ Paid for ${fmtShort(soon)}` : `Next due ${fmtShort(soon)}`}</div>}
+                    </div>
+                    <div className="amount">{usd(b.amount)}</div>
+                  </button>
+                  {soon && (
+                    <button
+                      className="btn small ghost"
+                      style={{ marginLeft: 8, flexShrink: 0 }}
+                      onClick={() => void saveBill(!paid ? { ...b, paidThrough: soon, notPaidFor: null } : byHand ? { ...b, paidThrough: addDays(soon, -1) } : { ...b, notPaidFor: soon })}
+                    >
+                      {!paid ? 'Already Paid' : byHand ? 'Undo' : 'Not Paid'}
                     </button>
                   )}
-                  {amountsFor === b.id && <BillAmounts key={b.id} bill={b} data={data} onDone={() => setAmountsFor(null)} />}
                 </div>
               );
             })}
@@ -332,54 +323,51 @@ export function BillsView({ data }: { data: AppData }) {
   );
 }
 
-/** The dropdown under a bill: what it usually is, and a different amount for just one due date. */
-function BillAmounts({ bill, data, onDone }: { bill: Bill; data: AppData; onDone: () => void }) {
-  const toast = useToast();
-  const [b, setB] = useState(bill);
-  const next = useMemo(() => (bill.active ? amountDue(bill, data.txns, data.bills, data.today) : null), [bill, data]);
+/** In the bill's edit screen: a dropdown for one bill that isn't the usual amount. */
+function OneBillAmount({ b, setB }: { b: Bill; setB: (b: Bill) => void }) {
+  const [open, setOpen] = useState(false);
+  const next = useMemo(
+    () => (b.active ? amountDue(b, store.list('transactions'), store.list('bills'), todayISO()) : null),
+    [b.active, b.dueDay, b.dueMonth, b.frequency, b.anchorDate, b.installments],
+  );
+  if (!next) return null;
   // split off rent: last month's bill still matters, because rent on the 1st pays for the month before
-  const offRent = !!bill.fromRent && bill.yourSharePct != null && bill.yourSharePct < 100;
-  const dues = next ? [...(offRent ? billDueDates(bill, addDays(next, -45), next).slice(-1) : []), next] : [];
+  const offRent = !!b.fromRent && b.yourSharePct != null && b.yourSharePct < 100;
+  const dues = [...(offRent ? billDueDates(b, addDays(next, -45), next).slice(-1) : []), next];
+  const set = dues.filter((d) => onceAmount(b, d) != null);
   return (
-    <div className="bill-amounts">
-      <div className="form-grid two">
-        <Field label="Usual Amount" hint={bill.installments ? 'Each payment' : 'Planned for every bill'}>
-          <NumberInput value={b.amount || null} onChange={(v) => setB({ ...b, amount: v ?? 0 })} prefix="$" allowEmpty ariaLabel={`${bill.name} usual amount`} />
-        </Field>
-        {dues.map((d) => (
-          <Field
-            key={d}
-            label={`Just the ${fmtShort(d)} Bill`}
-            hint={offRent ? `Only if it’s different. Their share comes off ${monthName(addMonths(d.slice(0, 7), 1))} rent` : 'Only if it’s different'}
-          >
-            <NumberInput
-              value={onceAmount(b, d)}
-              onChange={(v) => setB(setOnce(b, d, v))}
-              prefix="$"
-              placeholder={b.amount ? b.amount.toFixed(2) : ''}
-              allowEmpty
-              ariaLabel={`${bill.name} ${fmtShort(d)} amount`}
-            />
-          </Field>
-        ))}
-      </div>
-      <div className="row" style={{ gap: 8, marginTop: 12 }}>
-        <button
-          className="btn small primary"
-          disabled={!(b.amount > 0)}
-          onClick={async () => {
-            // only the amounts, onto the bill as it is now
-            await saveBill({ ...bill, amount: b.amount, oneOff: b.oneOff, pastOff: b.pastOff });
-            toast(`${bill.name} saved.`);
-            onDone();
-          }}
-        >
-          Save
-        </button>
-        <button className="btn small ghost" onClick={onDone}>
-          Cancel
-        </button>
-      </div>
+    <div>
+      <button
+        type="button"
+        className="row between"
+        style={{ width: '100%', minHeight: 44, padding: 0, background: 'none', border: 0, color: 'inherit', textAlign: 'left' }}
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+      >
+        <span>
+          <span className="strong small">Different Amount for One Bill</span>
+          <span className="tiny muted" style={{ display: 'block' }}>
+            {set.length ? set.map((d) => `${usd(amountOn(b, d))} on ${fmtShort(d)}`).join(' · ') : 'If one comes in higher or lower than usual'}
+          </span>
+        </span>
+        {open ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
+      </button>
+      {open && (
+        <div className="form-grid two" style={{ marginTop: 10 }}>
+          {dues.map((d) => (
+            <Field key={d} label={`Just the ${fmtShort(d)} Bill`} hint={offRent ? `Their share comes off ${monthName(addMonths(d.slice(0, 7), 1))} rent` : undefined}>
+              <NumberInput
+                value={onceAmount(b, d)}
+                onChange={(v) => setB(setOnce(b, d, v))}
+                prefix="$"
+                placeholder={b.amount ? b.amount.toFixed(2) : ''}
+                allowEmpty
+                ariaLabel={`${fmtShort(d)} amount`}
+              />
+            </Field>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -510,11 +498,12 @@ export function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
             </div>
             {(() => {
               const t = installmentsLeft(b, todayISO());
+              const sum = (from: string) => billDueDates(b, from, '9999-12-31').reduce((x, d) => x + amountOn(b, d), 0);
               return (
                 <div className="small ink2">
-                  {usd(b.amount * t.count)} in all.{' '}
+                  {usd(sum('0000-01-01'))} in all.{' '}
                   {t.left
-                    ? `${t.left} payment${t.left === 1 ? '' : 's'} left (${usd(b.amount * t.left)}), the last on ${fmtShort(t.last!)}. After that it drops off your bills.`
+                    ? `${t.left} payment${t.left === 1 ? '' : 's'} left (${usd(sum(todayISO()))}), the last on ${fmtShort(t.last!)}. After that it drops off your bills.`
                     : 'All paid: it no longer counts.'}
                 </div>
               );
@@ -558,6 +547,7 @@ export function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
             )}
           </div>
         )}
+        {b.amount > 0 && <OneBillAmount b={b} setB={setB} />}
         <Field label="Category">
           <div className="row wrap" style={{ gap: 6 }}>
             {billCats.map((c) => (

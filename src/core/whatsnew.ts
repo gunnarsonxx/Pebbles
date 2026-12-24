@@ -10,9 +10,9 @@ export const WHATS_NEW: WhatsNewEntry[] = [
   {
     id: 12,
     date: '2026-12-24',
-    title: 'Change any bill’s amount from the list',
+    title: 'A different amount for just one bill',
     items: [
-      'Budget → Bills: every bill has a Usual Amount dropdown. Change what it usually is, or enter a different amount for just the next one.',
+      'Budget → Bills → tap a bill: set its Usual Amount, and open Different Amount for One Bill when one comes in higher or lower. It works for every bill, new or existing.',
       'If something goes wrong, Pebbles now shows what happened and how to get going again instead of a blank window.',
     ],
   },
