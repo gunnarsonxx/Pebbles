@@ -1,12 +1,12 @@
 import { useState, useSyncExternalStore } from 'react';
 import { COMMUNITY } from '../../core/edition';
-import { Landmark, Link2, Plus, RefreshCw, Unlink, PiggyBank } from 'lucide-react';
+import { Link2, Plug, Plus, RefreshCw, TriangleAlert, Unlink } from 'lucide-react';
 import type { AppData } from '../../data/useData';
-import { Field, NumberInput, Sheet, ToggleRow, TextInput, useConfirm, useToast } from '../components';
+import { Field, FoldCard, NumberInput, Sheet, ToggleRow, TextInput, useConfirm, useToast } from '../components';
 import { bankLog, connectBank, cancelConnect, disconnectBank, plaidCreds, syncAllBanks, syncBank } from '../../data/bank';
 import { store } from '../../data/store';
 import { usd } from '../../core/money';
-import { fmtShort, today } from '../../core/dates';
+import { today } from '../../core/dates';
 import type { InFlight } from '../../core/paypal';
 import type { Account, BankLink } from '../../core/types';
 
@@ -30,6 +30,7 @@ export function AccountsView({ data, openSettings }: { data: AppData; openSettin
     }
   };
 
+  const failing = data.links.find((l) => l.error);
   const byLink = new Map<string, Account[]>();
   for (const a of data.accounts) {
     const k = a.linkId ?? 'manual';
@@ -72,12 +73,13 @@ export function AccountsView({ data, openSettings }: { data: AppData; openSettin
         ) : (
           <div className="col">
             {data.links.map((l) => (
-              <div key={l.id} className="card tint" style={{ padding: 14 }}>
+              <div key={l.id} className="bank">
                 <div className="row between wrap">
                   <div className="row">
-                    <Landmark size={18} />
                     <div>
-                      <div className="strong">{l.institution}</div>
+                      <div className="strong" style={{ fontSize: 18, fontFamily: 'var(--font-serif)' }}>
+                        {l.institution}
+                      </div>
                       <div className="tiny muted">
                         {l.lastSync ? `Updated ${new Date(l.lastSync).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'Waiting for first update'}
                       </div>
@@ -135,31 +137,35 @@ export function AccountsView({ data, openSettings }: { data: AppData; openSettin
       </div>
 
       {hasKeys && (
-        <div className="card mt">
-          <div className="eyebrow" style={{ marginBottom: 6 }}>
-            Connection Status
-          </div>
-          {entries.length ? (
-            <div className="list">
-              {entries.slice(0, 10).map((e, i) => (
-                <div key={i} className="row small" style={{ padding: '5px 0', alignItems: 'flex-start' }}>
-                  <span className="muted num" style={{ minWidth: 92 }}>
-                    {new Date(e.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
-                  </span>
-                  <span className={e.error ? 'bad' : ''}>{e.msg}</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <p className="small muted">Nothing yet. If you finished signing in to a bank but it isn’t listed above, tap Refresh: Pebbles picks up any sign-in from the last 6 hours.</p>
-          )}
+        <div className="mt">
+          <FoldCard
+            icon={failing ? <TriangleAlert /> : <Plug />}
+            tone={failing ? 'var(--warn)' : 'var(--moss)'}
+            title="Connection Status"
+            summary={failing ? `${failing.institution} needs you to sign in again` : `${data.links.length} bank${data.links.length === 1 ? '' : 's'} connected`}
+          >
+            {entries.length ? (
+              <div className="list">
+                {entries.slice(0, 10).map((e, i) => (
+                  <div key={i} className="row small" style={{ padding: '5px 0', alignItems: 'flex-start' }}>
+                    <span className="muted num" style={{ minWidth: 92 }}>
+                      {new Date(e.at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}
+                    </span>
+                    <span className={e.error ? 'bad' : ''}>{e.msg}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="small muted">Nothing yet. If you finished signing in to a bank but it isn’t listed above, tap Refresh: Pebbles picks up any sign-in from the last 6 hours.</p>
+            )}
+          </FoldCard>
         </div>
       )}
 
       {(byLink.get('manual') ?? []).length > 0 && (
         <div className="card mt">
           <div className="eyebrow" style={{ marginBottom: 6 }}>
-            From Imported Statements
+            Not Connected
           </div>
           <AccountRows accounts={byLink.get('manual') ?? []} onEdit={setEditing} inFlight={data.inFlight} />
         </div>
@@ -173,31 +179,31 @@ export function AccountsView({ data, openSettings }: { data: AppData; openSettin
 function AccountRows({ accounts, onEdit, inFlight }: { accounts: Account[]; onEdit: (a: Account) => void; inFlight?: InFlight | null }) {
   if (!accounts.length) return null;
   return (
-    <div className="list mt">
+    <div className="bank-accounts">
       {accounts.map((a) => (
-        <button key={a.id} className="list-item" onClick={() => onEdit(a)}>
-          <div className="list-icon">{a.type === 'savings' ? <PiggyBank /> : <Landmark />}</div>
-          <div className="grow">
-            <div className="strong ellipsis">
+        <button key={a.id} className="bank-acct" onClick={() => onEdit(a)}>
+          <span style={{ minWidth: 0 }}>
+            <span className="ellipsis" style={{ display: 'block' }}>
               {a.name}
-              {a.mask ? ` ••${a.mask}` : ''}
-            </div>
-            <div className="tiny muted">
-              {a.type}
-              {a.holdsGoals ? ' · holds your goals' : ''}
-              {a.apy ? ` · ${a.apy}% APY` : ''}
-              {a.balanceDate ? ` · as of ${fmtShort(a.balanceDate)}` : ''}
-            </div>
-          </div>
+              {a.mask ? <span className="muted"> ••{a.mask}</span> : ''}
+            </span>
+            {(a.holdsGoals || a.apy) && (
+              <span className="tiny muted" style={{ display: 'block' }}>
+                {[a.holdsGoals && 'Holds your goals', a.apy && `${a.apy}% APY`].filter(Boolean).join(' · ')}
+              </span>
+            )}
+          </span>
           {a.balance != null && (
-            <div style={{ textAlign: 'right' }}>
-              <div className="amount">{usd(a.balance)}</div>
+            <span style={{ textAlign: 'right', flexShrink: 0 }}>
+              <span className="amount" style={{ display: 'block' }}>
+                {usd(a.balance)}
+              </span>
               {inFlight?.accountId === a.id && (
-                <div className="tiny muted" title="PayPal purchases your bank hasn’t taken out yet">
+                <span className="tiny muted" title="PayPal purchases your bank hasn’t taken out yet">
                   ≈ {usd((a.available ?? a.balance) - inFlight.amount)} after PayPal
-                </div>
+                </span>
               )}
-            </div>
+            </span>
           )}
         </button>
       ))}

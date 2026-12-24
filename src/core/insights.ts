@@ -49,7 +49,7 @@ export function generateInsights(i: InsightInput): Insight[] {
       id: 'import-first',
       kind: 'heads_up',
       title: 'Bring In a Bank Statement',
-      body: 'Import a CSV, QFX or PDF statement (Budget → Spending), or connect your bank. Pebbles will learn your real grocery, gas and bill costs and tailor every suggestion to you.',
+      body: 'Import a CSV, QFX or PDF statement (Settings → Connections), or connect your bank. Pebbles will learn your real grocery, gas and bill costs and tailor every suggestion to you.',
       monthlyImpact: 0,
       priority: 100,
     });
@@ -86,7 +86,7 @@ export function generateInsights(i: InsightInput): Insight[] {
         id: 'eating-out',
         kind: 'cut',
         title: `Eating out is ${Math.round((eatingOut / foodTotal) * 100)}% of your food money`,
-        body: `You average ${usd(eatingOut)} a month on restaurants${delivery > 0 ? ' and delivery' : ''}. Cooking two more dinners a week could free about ${usd(save)} a month.`,
+        body: `You average ${usd(eatingOut)} a month on restaurants${delivery > 0 ? ' and delivery' : ''}. Two fewer orders a week could free about ${usd(save)} a month.`,
         monthlyImpact: save,
         priority: 65,
       });
@@ -184,7 +184,7 @@ export function generateInsights(i: InsightInput): Insight[] {
         id: 'groceries-high',
         kind: 'cut',
         title: 'Groceries Are Running Above Your Food Plan',
-        body: `You average ${usd(groceries2)}; the ${planName} for your household is about ${usd(plan)}. Store brands, a weekly meal plan and ${canada ? 'your store’s app coupons and flyers' : 'King Soopers digital coupons'} can close the gap.`,
+        body: `You average ${usd(groceries2)}; the ${planName} for your household is about ${usd(plan)}. Store brands, a list and ${canada ? 'your store’s app coupons and flyers' : 'King Soopers digital coupons'} can close the gap.`,
         monthlyImpact: round2((groceries2 - plan) * 0.5),
         priority: 55,
       });
@@ -193,7 +193,7 @@ export function generateInsights(i: InsightInput): Insight[] {
         id: 'groceries-good',
         kind: 'keep',
         title: 'Your Grocery Spending Is Right on Plan',
-        body: `${usd(groceries2)} a month is at or under the ${planName} (${usd(plan)}). Cooking at home is your strongest saving habit, so keep it going.`,
+        body: `${usd(groceries2)} a month is at or under the ${planName} (${usd(plan)}). That’s one of the biggest budgets to get right, so keep it going.`,
         monthlyImpact: 0,
         priority: 30,
       });

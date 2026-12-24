@@ -459,3 +459,57 @@ export function ShowMore<T>({ items, first = 3, render, more = 'more' }: { items
     </>
   );
 }
+
+/** A card that stays closed until you tap it: icon, title, one line of summary, and the details inside. */
+export function FoldCard({
+  icon,
+  title,
+  summary,
+  amount,
+  tone = 'var(--moss)',
+  defaultOpen = false,
+  open: controlled,
+  onToggle,
+  action,
+  children,
+}: {
+  icon: ReactNode;
+  title: ReactNode;
+  summary?: ReactNode;
+  amount?: ReactNode;
+  tone?: string;
+  defaultOpen?: boolean;
+  open?: boolean;
+  onToggle?: (open: boolean) => void;
+  action?: ReactNode;
+  children: ReactNode;
+}) {
+  const [own, setOwn] = useState(defaultOpen);
+  const open = controlled ?? own;
+  return (
+    <div className="card fold-card">
+      <div className="row" style={{ gap: 8 }}>
+        <button
+          className="fold-card-head"
+          aria-expanded={open}
+          onClick={() => {
+            setOwn(!open);
+            onToggle?.(!open);
+          }}
+        >
+          <span className="list-icon" style={{ background: `color-mix(in srgb, ${tone} 14%, var(--card))`, color: tone }}>
+            {icon}
+          </span>
+          <span className="grow" style={{ minWidth: 0 }}>
+            <span className="strong fold-card-title">{title}</span>
+            {summary && <span className="tiny muted fold-card-sum">{summary}</span>}
+          </span>
+          {amount && <span className="amount">{amount}</span>}
+          <ChevronDown size={18} className="fold-chev" style={{ marginLeft: 0, transform: open ? 'rotate(180deg)' : undefined }} />
+        </button>
+        {action}
+      </div>
+      {open && <div className="fold-card-body">{children}</div>}
+    </div>
+  );
+}

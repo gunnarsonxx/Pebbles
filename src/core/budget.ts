@@ -131,16 +131,26 @@ export function billDueDates(b: Bill, from: ISODate, to: ISODate): ISODate[] {
   return out;
 }
 
+/** When a bill's money leaves: its due date, or the day you send it when that's later (rent to a roommate). */
+export function cashDates(b: Bill, from: ISODate, to: ISODate): { due: ISODate; date: ISODate }[] {
+  const late = b.toRoommate ? Math.max(0, b.sendDaysLate ?? 0) : 0;
+  return billDueDates(b, addDays(from, -late), addDays(to, -late)).map((due) => ({ due, date: late ? addDays(due, late) : due }));
+}
+
+/** Late fees on rent start this many days after it's due, unless you set your own. */
+export const lateFeeDays = (b: Bill) => b.lateFeeDays ?? 7;
+
 export interface BillDue {
   bill: Bill;
-  date: ISODate;
+  due: ISODate; // the due date it's for
+  date: ISODate; // when the money leaves
   amount: number;
 }
 
 export function billsDueBetween(bills: Bill[], from: ISODate, to: ISODate): BillDue[] {
   return bills
     .filter((b) => b.active)
-    .flatMap((b) => billDueDates(b, from, to).map((date) => ({ bill: b, date, amount: yourAmount(b, date) })))
+    .flatMap((b) => cashDates(b, from, to).map(({ due, date }) => ({ bill: b, due, date, amount: yourAmount(b, due) })))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { DEFAULT_HOLIDAYS, provinceHolidays } from '../../core/holidays';
 import { applyRegion, isCanada, units } from '../../core/canada';
+import { ImportCard } from '../ImportCard';
 import { RegionSelect } from '../RegionSelect';
 import { APP_NAME, COMMUNITY } from '../../core/edition';
 import { ArrowRight, ChevronLeft } from 'lucide-react';
@@ -32,7 +33,7 @@ export function Onboarding({ data }: { data: AppData }) {
   const periodEnd = addDays(p.periodAnchor, 13);
   const payday = addDays(periodEnd, p.paydayOffset);
   const next = upcomingPayPeriod(p, today());
-  const steps = 5;
+  const steps = 6;
 
   const finish = async () => {
     await saveSettings({ ...s, onboarded: true, tourDone: false });
@@ -194,6 +195,18 @@ export function Onboarding({ data }: { data: AppData }) {
         )}
 
         {step === 4 && (
+          <div className="col gap-l">
+            <h1>Your bank</h1>
+            <p className="ink2" style={{ margin: 0 }}>
+              Pebbles can see your spending on its own once a bank is connected. That takes about five minutes with a free key: after setup, open Settings → Connections.
+            </p>
+            <ImportCard data={data} plain />
+            {data.txns.length > 0 && <p className="small good">{data.txns.length} transactions brought in.</p>}
+            <p className="small muted">You can skip this and do it any time.</p>
+          </div>
+        )}
+
+        {step === 5 && (
           <div className="col gap-l">
             <h1>Start your pile</h1>
             <p className="ink2">Every dollar you save becomes a pebble. Pick something to save for, and add a photo of it later in Savings.</p>

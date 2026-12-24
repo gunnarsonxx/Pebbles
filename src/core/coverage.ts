@@ -3,7 +3,7 @@
 //    next check has to top it up for everything due before the check after that.
 //  • the Spending account is for everything else: what's in it, minus groceries and gas until
 //    payday, is what's yours. Bills money is never counted as spending money.
-import { amountOn, billDueDates, roommateTransfer, yourAmount } from './budget';
+import { amountOn, billDueDates, cashDates, lateFeeDays, roommateTransfer, yourAmount } from './budget';
 import { PAY_APPS } from './analytics';
 import { addDays, diffDays, addMonths } from './dates';
 import { round2 } from './money';
@@ -11,6 +11,7 @@ import type { Account, Bill, ISODate, Transaction } from './types';
 
 export interface DueBill {
   bill: Bill;
+  due: ISODate; // the due date it's for (Already Paid marks this one)
   date: ISODate;
   amount: number; // what leaves your account (the roommate transfer for rent, the full bill when you cover their share)
   paid: boolean; // already seen leaving your account
@@ -173,6 +174,15 @@ export function billPaid(b: Bill, due: ISODate, txns: Transaction[], today: ISOD
 /** Paid by your say-so (Already Paid), not by a payment Pebbles found. */
 export const paidByHand = (b: Bill, due: ISODate) => !!(b.paidThrough && due <= b.paidThrough) && b.notPaidFor !== due;
 
+/**
+ * Every payment of a bill still to leave the account from today on. Rent you send late stays on the list past the day
+ * you meant to send it, until it's sent or late fees would have started, so it never quietly drops out of the plan.
+ */
+export function comingOut(b: Bill, today: ISODate, to: ISODate): { due: ISODate; date: ISODate; overdue: boolean }[] {
+  const from = b.toRoommate && b.sendDaysLate ? addDays(today, Math.min(0, b.sendDaysLate - lateFeeDays(b))) : today;
+  return cashDates(b, from, to).map((x) => ({ ...x, date: x.date < today ? today : x.date, overdue: x.date < today }));
+}
+
 const ceil5 = (v: number) => Math.ceil(Math.max(0, v) / 5 - 1e-9) * 5;
 
 /**
@@ -229,9 +239,9 @@ export function steadyBillsPlan(opts: {
   while (allPaydays.length && allPaydays[allPaydays.length - 1] < far) allPaydays.push(addDays(allPaydays[allPaydays.length - 1], 14));
   const events: { date: ISODate; amount: number; name: string }[] = [];
   for (const b of active) {
-    for (const d of billDueDates(b, today, far)) {
-      const paid = billPaid(b, d, txns, today, bills);
-      if (!paid) events.push({ date: d, amount: cashAmount(b, bills, d), name: b.name });
+    for (const { due, date } of comingOut(b, today, far)) {
+      const paid = billPaid(b, due, txns, today, bills);
+      if (!paid) events.push({ date, amount: cashAmount(b, bills, due), name: b.name });
     }
   }
   events.sort((a, b) => a.date.localeCompare(b.date));
@@ -440,10 +450,11 @@ export function coverage(opts: {
   if (ba && bBal != null) {
     const due: DueBill[] = [];
     for (const b of bills.filter((x) => x.active)) {
-      for (const d of billDueDates(b, today, followingPayday)) {
+      for (const { due: d, date, overdue } of comingOut(b, today, followingPayday)) {
         // paid already? (taken out early counts, and so does Already Paid)
         const paid = billPaid(b, d, txns, today, bills);
-        due.push({ bill: b, date: d, amount: cashAmount(b, bills, d), paid, beforePayday: d < nextPayday });
+        if (paid && overdue) continue;
+        due.push({ bill: b, due: d, date, amount: cashAmount(b, bills, d), paid, beforePayday: date < nextPayday });
       }
     }
     due.sort((a, b) => a.date.localeCompare(b.date));
@@ -526,9 +537,9 @@ export function billsLedger(opts: {
   const end = paydays[paydays.length - 1];
   const events: { name: string; date: ISODate; amount: number }[] = [];
   for (const b of bills.filter((x) => x.active)) {
-    for (const d of billDueDates(b, today, end)) {
-      const paid = billPaid(b, d, txns, today, bills);
-      if (!paid) events.push({ name: b.name, date: d, amount: cashAmount(b, bills, d) });
+    for (const { due, date } of comingOut(b, today, end)) {
+      const paid = billPaid(b, due, txns, today, bills);
+      if (!paid) events.push({ name: b.name, date, amount: cashAmount(b, bills, due) });
     }
   }
   events.sort((a, b) => a.date.localeCompare(b.date));

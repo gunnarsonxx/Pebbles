@@ -52,7 +52,8 @@ import { UpdateCard } from '../UpdateCard';
 import { ShiftSchedule } from '../ShiftSchedule';
 import { ACCENTS, PALETTES } from '../themes';
 import { ChecksCard } from '../ChecksCard';
-import { BankSettings, GasStationSettings, GroceryPriceSettings, RecipeSettings, SetupGuide } from './ConnectionsSettings';
+import { ImportCard } from '../ImportCard';
+import { BankSettings, GasStationSettings, GroceryPriceSettings, SetupGuide } from './ConnectionsSettings';
 import { AccountPicks } from '../AutopilotCards';
 import { SavingsPick } from '../SavingsPick';
 import { COMMUNITY, PRICE_STORE_SHORT } from '../../core/edition';
@@ -136,9 +137,9 @@ export function SettingsScreen({ data, section, open }: { data: AppData; section
           <SetupGuide s={s} />
           <ChecksCard />
           <BankSettings s={s} set={set} />
+          <ImportCard data={data} />
           <GroceryPriceSettings s={s} set={set} />
           <GasStationSettings s={s} set={set} />
-          <RecipeSettings s={s} set={set} />
           <PricesSection s={s} set={set} />
         </>
       )}

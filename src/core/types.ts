@@ -116,7 +116,6 @@ export interface IntegrationSettings {
   homeLon: number | null;
   googlePlacesKey: string; // optional: live station prices from Google Maps
   hiddenStations?: { id: string; name: string }[]; // closed, or not really a gas station
-  spoonacularKey?: string; // optional: 365k+ recipes, search by what you have
 }
 
 export interface FireSettings {
@@ -322,45 +321,6 @@ export interface Staple {
   createdAt: number;
 }
 
-export interface RecipeIngredient {
-  name: string; // "Rice"
-  match: string[]; // pantry names that count: ["rice"]
-  not?: string[]; // ...unless they also say one of these: ["krispies"]
-  optional?: boolean;
-  qty?: string; // "2 cups"
-  uses?: number; // how many of a counted item one batch uses (3 eggs, 4 tortillas)
-}
-
-/** A recipe (built in, or your own). */
-export interface Recipe {
-  id: string;
-  name: string;
-  minutes: number;
-  servings: number;
-  tags: string[]; // 'air fryer', 'meal prep', 'quick', 'breakfast', 'freezer', 'no cook'
-  ingredients: RecipeIngredient[];
-  steps: string[];
-  custom?: boolean;
-  hidden?: boolean; // a built-in recipe you don't want to see
-  source?: CookbookRef | null; // the cookbook it came from
-}
-
-export interface CookbookRef {
-  book: string;
-  author?: string | null;
-  isbn?: string | null;
-  cover?: string | null;
-  page?: number | null;
-}
-
-/** This week's meal prep: recipes and how many batches. */
-export interface MealPlanEntry {
-  id: string; // recipe id
-  batches: number;
-  addedAt: number;
-  cookedAt?: number | null;
-}
-
 /** A shopping-list line you added yourself (low pantry items are added automatically). */
 export interface ShopItem {
   id: string;
@@ -504,6 +464,8 @@ export interface Bill {
   yourSharePct?: number | null; // split with a roommate: the % that's yours (null = all yours)
   fromRent?: boolean; // the roommate's share comes out of what you send them for rent
   toRoommate?: boolean; // you pay this to your roommate (e.g. rent by Venmo)
+  sendDaysLate?: number; // rent to a roommate: how many days after it's due you send it
+  lateFeeDays?: number | null; // when late fees start, in days after it's due (7 if not set)
   amountReminder?: import('./billPrompt').AmountReminder | null; // ask for the new amount each month (utilities)
   installments?: { first: ISODate; count: number } | null; // temporary (Pay in 4, a payment plan): this many payments from `first`, then it's done
   oneOff?: { due: ISODate; amount: number } | null; // one bill that isn't the usual amount: only that due date
@@ -598,8 +560,9 @@ export interface CollectionMap {
   shoplist: ShopItem;
   gasprices: GasPrice;
   staples: Staple;
-  recipes: Recipe;
-  mealplan: MealPlanEntry;
+  /** no longer used; kept so records from older versions still sync and stay in backups */
+  recipes: { id: string };
+  mealplan: { id: string };
   drives: DriveEntry;
   barcodes: import('./barcodes').SavedBarcode;
 }

@@ -6,9 +6,8 @@ import { today } from '../core/dates';
 import { round2, uid } from '../core/money';
 import { matches, newPantryItem, restockFromReceipt, type ListLine } from '../core/pantry';
 import { applyPicks, claimForStaple, type KitchenPick } from '../core/kitchen';
-import { usedUp, type RecipeMatch } from '../core/recipes';
 import { geocodeAddress, googleStations, stationsNear, type Point, type Station } from '../core/gas';
-import type { GasPrice, PantryItem, Receipt, Recipe, ShopItem, Staple } from '../core/types';
+import type { GasPrice, PantryItem, Receipt, ShopItem, Staple } from '../core/types';
 
 export const savePantryItem = (p: PantryItem) => store.put('pantry', p);
 export const savePantryItems = (ps: PantryItem[]) => store.putMany('pantry', ps);
@@ -232,7 +231,7 @@ export async function logGasPrice(st: Station, perGallon: number, grade = 'Regul
   await store.put('gasprices', rec);
 }
 
-// ---------------- staples, receipt picks, meals ----------------
+// ---------------- staples, receipt picks ----------------
 
 /** Save a staple; pantry items that match it (and aren't in another staple) join it. */
 export async function saveStaple(st: Staple): Promise<number> {
@@ -274,34 +273,3 @@ export async function gotForStaple(st: Staple, name: string): Promise<void> {
   if (!st.examples.some((e) => e.toLowerCase() === clean.toLowerCase())) await store.put('staples', { ...st, examples: [...st.examples, item.name] });
 }
 
-export const saveRecipe = (r: Recipe) => store.put('recipes', r);
-export const deleteRecipe = (id: string) => store.remove('recipes', id);
-
-export async function addToPlan(id: string, batches = 1) {
-  const cur = store.get('mealplan', id);
-  await store.put('mealplan', { id, batches: (cur && !cur.cookedAt ? cur.batches : 0) + batches, addedAt: cur && !cur.cookedAt ? cur.addedAt : Date.now(), cookedAt: null });
-}
-export const removeFromPlan = (id: string) => store.remove('mealplan', id);
-
-/** Cooked it: the pantry items it used go down, and it's ticked in this week's prep. */
-/** Cooked it: save what's left of what it used (as you set it), and tick it in this week's prep. */
-export async function cooked(m: RecipeMatch, after?: PantryItem[]): Promise<() => Promise<void>> {
-  const used = after ?? usedUp(m);
-  const before = used.map((u) => store.get('pantry', u.id)).filter((x): x is PantryItem => !!x);
-  const plan = store.get('mealplan', m.recipe.id);
-  if (used.length) await store.putMany('pantry', used);
-  if (plan) await store.put('mealplan', { ...plan, cookedAt: Date.now() });
-  return async () => {
-    if (before.length) await store.putMany('pantry', before);
-    if (plan) await store.put('mealplan', plan);
-  };
-}
-
-export async function clearCookedPlan() {
-  const done = store.list('mealplan').filter((e) => e.cookedAt);
-  if (done.length)
-    await store.remove(
-      'mealplan',
-      done.map((e) => e.id),
-    );
-}

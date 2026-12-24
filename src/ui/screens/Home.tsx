@@ -2,14 +2,13 @@ import { useState } from 'react';
 import { ArrowRight, CalendarDays, Fuel, Receipt, ShoppingBasket, Sprout, History } from 'lucide-react';
 import type { AppData } from '../../data/useData';
 import type { GoTo } from '../App';
-import { SplitBar } from '../charts';
 import { PebblePile } from '../PebblePile';
 import { GemIcon, Progress } from '../components';
 import { UpdateBanner } from '../UpdateCard';
 import { WhatsNewCard } from '../WhatsNewCard';
-import { MoneyGlance, MovesCard, PastPlanCard } from '../AutopilotCards';
+import { MoneyGlance, PastPlanCard, PaydayCard } from '../AutopilotCards';
 import { ReceiveSheet } from '../sheets/ReceiveSheet';
-import { fmtDay, fmtDayOrd, fmtShort, relativeDays, diffDays } from '../../core/dates';
+import { fmtDay, fmtShort, relativeDays, diffDays } from '../../core/dates';
 import { pebbles, usd } from '../../core/money';
 import { currentGasPrice } from '../../core/food';
 import { gemBar } from '../../core/categories';
@@ -35,9 +34,6 @@ export function HomeScreen({ data, go }: { data: AppData; go: GoTo }) {
   const [receiving, setReceiving] = useState(false);
   const [back, setBack] = useState(0); // looking at an earlier paycheck's plan
   const { upcoming, settings } = data;
-  // the same paycheck the payday steps are about, so every number matches
-  const plan = data.movesFor?.plan ?? data.plan;
-  const planPayday = data.movesFor?.period.payday ?? upcoming.period.payday;
   const p = upcoming.period;
   const record = data.paychecks.get(p.start);
   const actual = record?.received && record.actualNet != null ? record.actualNet : null;
@@ -161,50 +157,7 @@ export function HomeScreen({ data, go }: { data: AppData; go: GoTo }) {
 
       <MoneyGlance data={data} />
 
-      <div className="card mt">
-        <div className="card-head">
-          <div>
-            <div className="eyebrow">Paycheck Plan · {fmtDayOrd(planPayday)}</div>
-            <div className="small muted">How {usd(plan.net, true)} splits up</div>
-          </div>
-          <button className="btn ghost small" onClick={() => go('plan')}>
-            Details <ArrowRight />
-          </button>
-        </div>
-        <SplitBar
-          total={plan.net}
-          parts={[
-            {
-              key: 'bills',
-              label: 'Bills',
-              value: plan.bills,
-              color: 'var(--sapphire)',
-              hint: plan.billsTopUp
-                ? plan.bills > 0
-                  ? `Into ${data.coverage.bills?.account.name ?? 'your Bills Account'}`
-                  : 'Bills Account already covered'
-                : plan.billsDue.length
-                  ? `${plan.billsDue.length} due before next payday`
-                  : undefined,
-            },
-            {
-              key: 'you',
-              label: 'Your Money',
-              value: plan.essentials + Math.max(0, plan.personal),
-              color: 'var(--amethyst)',
-              hint: `${usd(plan.essentials, true)} groceries & gas · ${usd(plan.personalPerDay, true)} a day to enjoy`,
-            },
-            { key: 'save', label: 'Savings', value: plan.savings, color: 'var(--jade)', hint: `${Math.round(plan.savingsRate * 100)}% of take-home` },
-          ]}
-        />
-        {data.advances && data.advances.taken > 0 && planPayday === data.upcoming.period.payday && (
-          <p className="tiny muted mt-s">
-            {usd(data.advances.taken)} already taken early with DailyPay{data.advances.fees ? ` (+${usd(data.advances.fees)} fees)` : ''}, so this check is that much smaller.
-          </p>
-        )}
-        {plan.shortfall > 0 && <p className="small bad mt">Short by {usd(plan.shortfall)} this check. See Plan for ideas.</p>}
-      </div>
-      {back === 0 && <MovesCard data={data} foldable />}
+      <PaydayCard data={data} onDetails={() => go('plan')} />
 
       <div className="row wrap mt" style={{ gap: 8 }}>
         {gas && (

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   Check,
   Pencil,
@@ -9,7 +9,6 @@ import {
   ShoppingBasket,
   Smile,
   Circle,
-  Compass,
   PiggyBank,
   TriangleAlert,
   CircleCheck,
@@ -17,7 +16,7 @@ import {
   SlidersHorizontal,
   ChevronUp,
 } from 'lucide-react';
-import { SplitBar } from './charts';
+import { SavingsGraph, SplitBar } from './charts';
 import { Field, GemIcon, NumberInput, Segmented, Sheet, useToast } from './components';
 import { store } from '../data/store';
 import { saveBill, saveSettings } from '../data/actions';
@@ -37,71 +36,114 @@ import { desktop, platformKind } from '../platform';
 import { Browser } from '@capacitor/browser';
 import type { Standing } from '../core/guidelines';
 
-/** Home: what to do with this paycheck. The only part of money you have to think about. */
-export function MovesCard({ data, m = data.movesFor, foldable }: { data: AppData; m?: AppData['movesFor']; foldable?: boolean }) {
-  const [open, setOpen] = useState(!foldable);
-  if (!m) return null;
-  const { period, plan, moves, isPast } = m;
-  const daysTo = Math.round((Date.parse(period.payday) - Date.parse(data.today)) / 86_400_000);
-  const allDone = moves.filter((x) => x.checkable).every((x) => x.done);
-  const header = isPast || daysTo <= 0 ? `Payday Moves · ${fmtDay(period.payday)}` : `On Payday (${fmtDay(period.payday)}), Do This`;
+/** The steps for a paycheck: what to move where, checked off by you or by your bank. */
+export function MovesList({ data, m }: { data: AppData; m: NonNullable<AppData['movesFor']> }) {
+  const { period, plan, moves } = m;
+  return (
+    <div className="list">
+      {moves.map((mv) => (
+        <div key={mv.key} className="list-item" style={{ alignItems: 'flex-start' }}>
+          {mv.checkable ? (
+            <button
+              className="icon-btn"
+              style={{ marginTop: -6 }}
+              aria-label={mv.done ? 'Mark not done' : 'Mark done'}
+              onClick={() => {
+                if (mv.key === 'bonus') {
+                  const g = data.goals.find((x) => !x.archived && !x.completedAt && !x.isEmergency) ?? data.goals.find((x) => !x.archived);
+                  void setBonusMove(period, mv.amount, g?.id ?? null, !mv.done);
+                } else void setMove(period, plan, mv.key, !mv.done, false, mv.key === 'sweep' && data.goalsAccount?.source === 'plaid');
+              }}
+            >
+              {mv.done ? <CircleCheck style={{ color: 'var(--good)' }} /> : <Circle />}
+            </button>
+          ) : (
+            <div className="icon-btn" style={{ marginTop: -6, cursor: 'default' }}>
+              <CircleDot style={{ color: 'var(--ink-3)' }} />
+            </div>
+          )}
+          <div className="grow">
+            <div className="strong" style={mv.done ? { textDecoration: 'line-through', color: 'var(--ink-3)' } : undefined}>
+              {mv.title}
+            </div>
+            <div className="small muted">{mv.detail}</div>
+            {mv.done && mv.auto && (
+              <div className="tiny good row gap-s">
+                <Check size={12} /> Spotted in your bank, checked off for you
+              </div>
+            )}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Home: the paycheck plan and the steps to carry it out, in one card. */
+export function PaydayCard({ data, onDetails }: { data: AppData; onDetails: () => void }) {
+  const m = data.movesFor;
+  const plan = m?.plan ?? data.plan;
+  const payday = m?.period.payday ?? data.upcoming.period.payday;
+  const steps = m?.moves.filter((x) => x.checkable) ?? [];
+  const left = steps.filter((x) => !x.done).length;
+  const here = payday <= data.today; // it has landed: this is when there's something to do
+  const [open, setOpen] = useState<boolean | null>(null);
+  const showing = open ?? (here && left > 0);
   return (
     <div className="card mt">
-      <button
-        className="card-head"
-        style={{ width: '100%', background: 'none', border: 0, padding: 0, color: 'inherit', textAlign: 'left', cursor: foldable ? 'pointer' : 'default', marginBottom: open ? undefined : 0 }}
-        onClick={() => foldable && setOpen(!open)}
-        aria-expanded={open}
-      >
+      <div className="card-head">
         <div>
-          <div className="eyebrow">{header}</div>
-          {(open || allDone) && (
-            <div className="small muted">{allDone && (isPast || daysTo <= 0) ? 'All done. Nothing else to think about until next payday.' : 'Pebbles did the math. You just move the money.'}</div>
-          )}
+          <div className="eyebrow">Payday Plan · {fmtDayOrd(payday)}</div>
+          <div className="small muted">{here && steps.length > 0 && !left ? 'All done until next payday' : `How ${usd(plan.net, true)} splits up`}</div>
         </div>
-        {foldable ? <ChevronDown style={{ color: 'var(--ink-3)', transform: open ? 'rotate(180deg)' : undefined, transition: 'transform 0.2s' }} /> : <Compass style={{ color: 'var(--moss)' }} />}
-      </button>
-      {open && (
-        <div className="list">
-          {moves.map((mv) => (
-            <div key={mv.key} className="list-item" style={{ alignItems: 'flex-start' }}>
-              {mv.checkable ? (
-                <button
-                  className="icon-btn"
-                  style={{ marginTop: -6 }}
-                  aria-label={mv.done ? 'Mark not done' : 'Mark done'}
-                  onClick={() => {
-                    if (mv.key === 'bonus') {
-                      const g = data.goals.find((x) => !x.archived && !x.completedAt && !x.isEmergency) ?? data.goals.find((x) => !x.archived);
-                      void setBonusMove(period, mv.amount, g?.id ?? null, !mv.done);
-                    } else void setMove(period, plan, mv.key, !mv.done, false, mv.key === 'sweep' && data.goalsAccount?.source === 'plaid');
-                  }}
-                >
-                  {mv.done ? <CircleCheck style={{ color: 'var(--good)' }} /> : <Circle />}
-                </button>
-              ) : (
-                <div className="icon-btn" style={{ marginTop: -6, cursor: 'default' }}>
-                  <CircleDot style={{ color: 'var(--ink-3)' }} />
-                </div>
-              )}
-              <div className="grow">
-                <div className="strong" style={mv.done ? { textDecoration: 'line-through', color: 'var(--ink-3)' } : undefined}>
-                  {mv.title}
-                </div>
-                <div className="small muted">{mv.detail}</div>
-                {mv.done && mv.auto && (
-                  <div className="tiny good row gap-s">
-                    <Check size={12} /> Spotted in your bank, checked off for you
-                  </div>
-                )}
-              </div>
-            </div>
-          ))}
-        </div>
+        <button className="btn ghost small" onClick={onDetails}>
+          Details <ChevronRight />
+        </button>
+      </div>
+      <SplitBar
+        total={plan.net}
+        parts={[
+          {
+            key: 'bills',
+            label: 'Bills',
+            value: plan.bills,
+            color: 'var(--sapphire)',
+            hint: plan.billsTopUp && plan.bills > 0 ? `Into ${data.coverage.bills?.account.name ?? 'your Bills account'}` : undefined,
+          },
+          {
+            key: 'you',
+            label: 'Your Money',
+            value: plan.essentials + Math.max(0, plan.personal),
+            color: 'var(--amethyst)',
+            hint: `${usd(plan.essentials, true)} groceries & gas · ${usd(Math.max(0, plan.personal), true)} to enjoy`,
+          },
+          { key: 'save', label: 'Savings', value: plan.savings, color: 'var(--jade)', hint: `${Math.round(plan.savingsRate * 100)}% of take-home` },
+        ]}
+      />
+      {data.advances && data.advances.taken > 0 && payday === data.upcoming.period.payday && (
+        <p className="tiny muted mt-s">
+          {usd(data.advances.taken)} already taken early with DailyPay{data.advances.fees ? ` (+${usd(data.advances.fees)} fees)` : ''}, so this check is that much smaller.
+        </p>
+      )}
+      {plan.shortfall > 0 && <p className="small bad mt">Short by {usd(plan.shortfall)} this check. See Details for ideas.</p>}
+      {m && m.moves.length > 0 && (
+        <>
+          <button className="fold-head mt" style={{ minHeight: 44, borderTop: '1px solid var(--line)', paddingTop: 10 }} onClick={() => setOpen(!showing)} aria-expanded={showing}>
+            <span className="strong small">What to Do {here ? 'Now' : 'on Payday'}</span>
+            <span className="tiny muted grow" style={{ textAlign: 'right' }}>
+              {steps.length ? (left ? `${left} step${left === 1 ? '' : 's'}${left < steps.length ? ' left' : ''}` : 'Done') : ''}
+            </span>
+            <ChevronDown size={18} className="fold-chev" style={{ marginLeft: 0, transform: showing ? 'rotate(180deg)' : undefined }} />
+          </button>
+          {showing && <MovesList data={data} m={m} />}
+        </>
       )}
     </div>
   );
 }
+
+type Span = '6 Months' | '1 Year' | '2 Years';
+const SPANS: Record<Span, number> = { '6 Months': 14, '1 Year': 27, '2 Years': 53 };
 
 /** Savings: the real account your goals live in (e.g. Marcus) and its interest. */
 export function SavingsAccountCard({ data }: { data: AppData }) {
@@ -117,8 +159,12 @@ export function SavingsAccountCard({ data }: { data: AppData }) {
   const yearEnd = pts[pts.length - 1]?.date ?? data.today;
   const outs = f.withdrawals.filter((w) => w.date <= yearEnd);
   const proj = apy != null && end ? end : null;
-  const touch = useRef<number | null>(null);
-  const step = (dir: 1 | -1) => setLevel(LEVELS[(LEVELS.indexOf(level) + dir + LEVELS.length) % LEVELS.length]);
+  const [span, setSpan] = useState<Span>('1 Year');
+  const nameOf = (id: string) => data.goals.find((g) => g.id === id)?.name ?? 'A goal';
+  const marks = [
+    ...[...f.byGoal].filter(([, v]) => v.ready).map(([id, v]) => ({ date: v.ready!, label: `${nameOf(id)} fully saved` })),
+    ...f.withdrawals.map((w) => ({ date: w.date, label: `${usd(w.amount, true)} spent on ${nameOf(w.goalId)}` })),
+  ];
   const rec = data.reconcile;
   const [splitting, setSplitting] = useState(false);
   const [showMath, setShowMath] = useState(false);
@@ -174,20 +220,9 @@ export function SavingsAccountCard({ data }: { data: AppData }) {
           <div className="mt-s" style={{ maxWidth: 360 }}>
             <Segmented value={level} options={LEVELS.map((l) => ({ value: l, label: LEVEL_NAME[l] }))} onChange={setLevel} />
           </div>
-          <div
-            onTouchStart={(e) => (touch.current = e.touches[0].clientX)}
-            onTouchEnd={(e) => {
-              const dx = touch.current == null ? 0 : e.changedTouches[0].clientX - touch.current;
-              touch.current = null;
-              if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1);
-            }}
-          >
-            <Projection points={pts.map((p) => p.balance)} />
-          </div>
-          <div className="row" style={{ justifyContent: 'center', gap: 6, marginTop: 4 }} aria-hidden>
-            {LEVELS.map((l) => (
-              <span key={l} className={`dot-pill${l === level ? ' on' : ''}`} />
-            ))}
+          <SavingsGraph key={span} points={f.series.slice(0, SPANS[span])} marks={marks} />
+          <div className="row" style={{ justifyContent: 'center', marginTop: 4 }}>
+            <Segmented value={span} options={(Object.keys(SPANS) as Span[]).map((k) => ({ value: k, label: k }))} onChange={setSpan} />
           </div>
         </>
       )}
@@ -322,30 +357,6 @@ const LEVELS: Level[] = ['average', 'base', 'projected'];
 const LEVEL_NAME: Record<Level, string> = { average: 'Average', base: '80 h Base', projected: 'Projected' };
 const LEVEL_LONG: Record<Level, string> = { average: 'your average take-home', base: '80 hours at your base rate', projected: 'your projected pay (from your Shifts)' };
 
-function Projection({ points }: { points: number[] }) {
-  const W = 600;
-  const H = 120;
-  const min = Math.min(...points) * 0.98;
-  const max = Math.max(...points) * 1.01;
-  const x = (i: number) => (i / (points.length - 1)) * (W - 8) + 4;
-  const y = (v: number) => H - 6 - ((v - min) / Math.max(1, max - min)) * (H - 16);
-  const line = points.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
-  return (
-    <svg viewBox={`0 0 ${W} ${H}`} style={{ width: '100%', height: 'auto', marginTop: 12 }} role="img" aria-label="Savings balance over the next 12 months">
-      <line x1={0} x2={W} y1={H - 6} y2={H - 6} stroke="var(--line)" strokeWidth="1" />
-      <path d={`${line} L${x(points.length - 1)},${H - 6} L${x(0)},${H - 6} Z`} fill="var(--jade)" opacity="0.1" />
-      <path d={line} fill="none" stroke="var(--jade)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
-      <circle cx={x(points.length - 1)} cy={y(points[points.length - 1])} r="4" fill="var(--jade)" stroke="var(--card)" strokeWidth="2" />
-      <text x={4} y={H - 10} fontSize="11" fill="var(--ink-3)">
-        Now
-      </text>
-      <text x={W - 4} y={H - 10} fontSize="11" fill="var(--ink-3)" textAnchor="end">
-        12 months
-      </text>
-    </svg>
-  );
-}
-
 const STANDING: Record<Standing, { icon: typeof Check; color: string; label: string }> = {
   good: { icon: CircleCheck, color: 'var(--good)', label: 'On Track' },
   close: { icon: CircleDot, color: 'var(--warn)', label: 'Getting There' },
@@ -405,10 +416,10 @@ export function GuidelinesCard({ data }: { data: AppData }) {
 /** Before payday: is what's in checking enough for the bills still due, plus groceries and gas? */
 
 /** The Bills card. `part` 'now': today until the next paycheck; 'ahead': from the next paycheck to the one after. */
-export function CoverageCard({ data, compact, part }: { data: AppData; compact?: boolean; part?: 'now' | 'ahead' }) {
+export function CoverageCard({ data, part }: { data: AppData; part?: 'now' | 'ahead' }) {
   const showNow = part !== 'ahead';
   const showAhead = part !== 'now';
-  const [open, setOpen] = useState(!compact);
+  const [open, setOpen] = useState(false);
   const c = data.coverage;
   const b = c.bills;
   const sp = c.spending;
@@ -601,7 +612,7 @@ export function CoverageCard({ data, compact, part }: { data: AppData; compact?:
           {open && (
             <div className="list mt-s">
               {shown.map((x) => (
-                <div key={`${x.bill.id}${x.date}`} className="row between small" style={{ padding: '4px 0', opacity: x.paid ? 0.55 : 1 }}>
+                <div key={`${x.bill.id}${x.due}`} className="row between small" style={{ padding: '4px 0', opacity: x.paid ? 0.55 : 1 }}>
                   <span>
                     {x.paid ? '✓ ' : ''}
                     {x.bill.name} · {fmtDay(x.date)}
@@ -613,16 +624,12 @@ export function CoverageCard({ data, compact, part }: { data: AppData; compact?:
                       className="link-btn tiny"
                       onClick={() =>
                         void saveBill(
-                          !x.paid
-                            ? { ...x.bill, paidThrough: x.date, notPaidFor: null }
-                            : paidByHand(x.bill, x.date)
-                              ? { ...x.bill, paidThrough: addDays(x.date, -1) }
-                              : { ...x.bill, notPaidFor: x.date },
+                          !x.paid ? { ...x.bill, paidThrough: x.due, notPaidFor: null } : paidByHand(x.bill, x.due) ? { ...x.bill, paidThrough: addDays(x.due, -1) } : { ...x.bill, notPaidFor: x.due },
                         )
                       }
                       aria-label={x.paid ? `${x.bill.name} isn’t paid yet` : `${x.bill.name} is already paid`}
                     >
-                      {!x.paid ? 'Already Paid' : paidByHand(x.bill, x.date) ? 'Undo' : 'Not Paid'}
+                      {!x.paid ? 'Already Paid' : paidByHand(x.bill, x.due) ? 'Undo' : 'Not Paid'}
                     </button>
                   </span>
                 </div>
@@ -785,7 +792,10 @@ export function PastPlanCard({ data, back, setBack }: { data: AppData; back: num
           </button>
         </p>
       </div>
-      <MovesCard data={data} m={p} />
+      <div className="card mt">
+        <div className="eyebrow">Payday Moves · {fmtDay(p.period.payday)}</div>
+        <MovesList data={data} m={p} />
+      </div>
       {editing && <ActualSheet data={data} period={period} planNet={plan.net} start={a ?? { net: plan.net, bills: plan.bills, savings: plan.savings }} onClose={() => setEditing(false)} />}
     </>
   );

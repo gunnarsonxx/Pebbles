@@ -53,8 +53,8 @@ const STEPS: Step[] = [
     label: 'Groceries',
     icon: ShoppingBasket,
     color: 'var(--citrine)',
-    title: 'Groceries: receipts, kitchen, meals',
-    body: 'Scan receipts to learn your real grocery and gas costs, keep track of what’s in your kitchen, and find recipes that use what you have.',
+    title: 'Groceries, kitchen and gas',
+    body: 'Scan receipts to learn your real grocery and gas costs, keep track of what’s in your kitchen, and log your mileage.',
   },
   {
     tab: 'savings',

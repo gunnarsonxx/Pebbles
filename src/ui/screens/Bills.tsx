@@ -1,17 +1,30 @@
 import { useMemo, useRef, useState } from 'react';
 import { COMMUNITY } from '../../core/edition';
-import { CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Plus, Search, Users, X } from 'lucide-react';
+import { CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Plus, ReceiptText, Search, Wallet } from 'lucide-react';
 import type { AppData, LookAheadCheck, LookAheadPlan } from '../../data/useData';
-import { CategoryIcon, Field, NumberInput, Segmented, Sheet, TextInput, ToggleRow, useToast } from '../components';
-import { amountOn, billDueDates, billsDueBetween, installmentsLeft, monthlyBillsTotal, monthlyEquivalent, onceAmount, roommateTransfer, setOnce, yourAmount } from '../../core/budget';
+import { CategoryIcon, Field, FoldCard, NumberInput, Segmented, Sheet, TextInput, ToggleRow, useToast } from '../components';
+import {
+  amountOn,
+  billDueDates,
+  billsDueBetween,
+  cashDates,
+  installmentsLeft,
+  lateFeeDays,
+  monthlyBillsTotal,
+  monthlyEquivalent,
+  onceAmount,
+  roommateTransfer,
+  setOnce,
+  yourAmount,
+} from '../../core/budget';
 import { detectRecurring, type RecurringCandidate } from '../../core/analytics';
 import { payLaterPurchases } from '../../core/paypal';
 import { CATEGORIES, categoryOf } from '../../core/categories';
 import { addDays, addMonths, dayOfWeek, diffDays, dowName, fmtDay, fmtMonth, fmtShort, makeDate, daysInMonth, relativeDays, today as todayISO } from '../../core/dates';
 import { usd } from '../../core/money';
 import { billsCalendar } from '../../core/ics';
-import { billPaid, cashAmount, earlyWindow, paidByHand } from '../../core/coverage';
-import { deleteBill, dismissInsight, newBill, saveBill } from '../../data/actions';
+import { billPaid, cashAmount, comingOut, earlyWindow, paidByHand } from '../../core/coverage';
+import { deleteBill, dismissInsight, newBill, saveBill, saveSettings } from '../../data/actions';
 import { amountDue, looksVariable, ym } from '../../core/billPrompt';
 import { openTextFile } from '../../platform/files';
 import { store } from '../../data/store';
@@ -23,10 +36,11 @@ export function BillsView({ data }: { data: AppData }) {
   const [month, setMonth] = useState(data.today.slice(0, 7));
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const [editing, setEditing] = useState<Bill | null>(null);
-  const [thorough, setThorough] = useState(false);
+  const [reviewing, setReviewing] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const dismissed = useMemo(() => new Set([...data.dismissed].filter((d) => d.startsWith('bill:')).map((d) => d.slice(5))), [data.dismissed]);
-  const found = detectRecurring(data.txns, data.bills, data.today, { thorough, dismissed });
+  // worked out from the latest transactions, so every account update is a fresh check
+  const found = useMemo(() => detectRecurring(data.txns, data.bills, data.today, { thorough: true, dismissed }).slice(0, 15), [data.txns, data.bills, data.today, dismissed]);
   const done = (b: Bill) => !!b.installments && installmentsLeft(b, data.today).left === 0;
   const bills = [...data.bills].sort((a, b) => Number(b.active && !done(b)) - Number(a.active && !done(a)) || a.dueDay - b.dueDay);
   const tempLeft = data.bills.filter((b) => b.active && b.installments).reduce((t, b) => t + billDueDates(b, data.today, '9999-12-31').reduce((x, d) => x + cashAmount(b, data.bills, d), 0), 0);
@@ -37,15 +51,13 @@ export function BillsView({ data }: { data: AppData }) {
     const last = addDays(pl.firstPayment, 42);
     return !already && last >= data.today && !data.dismissed.has(`paylater:${pl.purchaseId}`);
   });
-  const rent = data.bills.find((b) => b.active && b.toRoommate);
-  const rm = roommateTransfer(data.bills, rent && billDueDates(rent, data.today, addDays(data.today, 400))[0]);
-
   // what's due each day this month, plus paydays
   const [y, m] = month.split('-').map(Number);
   const first = makeDate(y, m, 1);
   const last = makeDate(y, m, daysInMonth(y, m));
-  const due = new Map<ISODate, { bill: Bill; amount: number }[]>();
-  for (const b of data.bills.filter((x) => x.active)) for (const d of billDueDates(b, first, addDays(last, 1))) due.set(d, [...(due.get(d) ?? []), { bill: b, amount: cashAmount(b, data.bills, d) }]);
+  const due = new Map<ISODate, { bill: Bill; due: ISODate; amount: number }[]>();
+  for (const b of data.bills.filter((x) => x.active))
+    for (const x of cashDates(b, first, addDays(last, 1))) due.set(x.date, [...(due.get(x.date) ?? []), { bill: b, due: x.due, amount: cashAmount(b, data.bills, x.due) }]);
   // every payday in the month you're looking at, however far ahead
   const ahead = useMemo(() => data.lookAhead(month), [data, month]);
   const paydays = new Set<ISODate>(ahead.map((c) => c.period.payday));
@@ -135,7 +147,7 @@ export function BillsView({ data }: { data: AppData }) {
                     <span>{x.bill.toRoommate ? `Send for ${x.bill.name}` : x.bill.name}</span>
                     <span className="num strong">{usd(x.amount)}</span>
                   </div>
-                  <RentMath bill={x.bill} bills={data.bills} />
+                  <RentMath bill={x.bill} bills={data.bills} due={x.due} />
                 </div>
               ))
             ) : (
@@ -155,47 +167,30 @@ export function BillsView({ data }: { data: AppData }) {
             }
           }}
         >
-          <CalendarPlus /> Add to Phone Calendar
+          <CalendarPlus /> Add to Calendar
         </button>
-        <p className="tiny muted mt" style={{ marginBottom: 0 }}>
-          Opens your calendar app (Samsung Calendar works) with every bill as a repeating event and a reminder the day before, plus your paydays. If you change bills later, add it again.
-        </p>
       </div>
 
       <MonthAhead data={data} month={month} checks={ahead} />
 
       <SoonCard data={data} />
 
-      {rm && (
-        <div className="card">
-          <div className="row gap-s" style={{ marginBottom: 6 }}>
-            <Users size={18} style={{ color: 'var(--moss)' }} />
-            <div className="eyebrow">Send Your Roommate</div>
-          </div>
-          <div className="big-number">{usd(rm.send)}</div>
-          <div className="small ink2">
-            {usd(rm.rent)} rent
-            {rm.credits.map((c) => ` − ${usd(c.amount)} their part of ${rm.month ? `${monthName(rm.month)} ` : ''}${c.name}`).join('')}
-          </div>
-          <p className="tiny muted mt" style={{ marginBottom: 0 }}>
-            Your budget counts full rent plus only your share of the split bills, which is what you really pay.
-          </p>
-        </div>
+      {found.length > 0 && (
+        <button className="tip-row" style={{ margin: 0 }} onClick={() => setReviewing(true)}>
+          <Search size={16} /> {found.length} possible new bill{found.length === 1 ? '' : 's'} in your accounts. Tap to check.
+        </button>
       )}
-
-      <div className="card">
-        <div className="card-head">
-          <div>
-            <div className="eyebrow">Your Bills</div>
-            <div className="small muted">
-              {usd(monthly)} a month · about {usd((monthly * 12) / 26)} per paycheck
-              {tempLeft > 0 ? ` · plus ${usd(tempLeft)} left on temporary bills` : ''}
-            </div>
-          </div>
-          <button className="btn small" onClick={() => setEditing(newBill())}>
-            <Plus /> Add
-          </button>
-        </div>
+      <FoldCard
+        icon={<ReceiptText />}
+        title="Your Bills"
+        tone="var(--sapphire)"
+        summary={`${data.bills.filter((b) => b.active && !done(b)).length} bills · about ${usd((monthly * 12) / 26, true)} a paycheck${tempLeft > 0 ? ` · ${usd(tempLeft, true)} left on temporary ones` : ''}`}
+        amount={`${usd(monthly, true)}/mo`}
+        defaultOpen={!data.bills.length}
+      >
+        <button className="btn small" style={{ marginBottom: 8 }} onClick={() => setEditing(newBill())}>
+          <Plus /> Add a Bill
+        </button>
         {newPayLater.map((pl) => (
           <div key={pl.purchaseId} className="coverage-math" style={{ marginBottom: 10 }}>
             <div className="small">
@@ -232,7 +227,8 @@ export function BillsView({ data }: { data: AppData }) {
           <div className="list">
             {bills.map((b) => {
               const t = todayISO();
-              const next = b.active && !done(b) ? billDueDates(b, t, addDays(t, 400))[0] : undefined;
+              const upcoming = b.active && !done(b) ? comingOut(b, t, addDays(t, 400))[0] : undefined;
+              const next = upcoming?.due;
               const soon = next && next <= addDays(t, earlyWindow(b)) ? next : undefined;
               const paid = soon ? billPaid(b, soon, data.txns, t, data.bills) : false;
               const byHand = !!soon && paidByHand(b, soon);
@@ -253,7 +249,11 @@ export function BillsView({ data }: { data: AppData }) {
                           {usd(amountOn(b, next))} on {fmtShort(next)} only
                         </div>
                       )}
-                      {soon && <div className={`tiny ${paid ? 'good' : 'muted'}`}>{paid ? `✓ Paid for ${fmtShort(soon)}` : `Next due ${fmtShort(soon)}`}</div>}
+                      {soon && (
+                        <div className={`tiny ${paid ? 'good' : 'muted'}`}>
+                          {paid ? `✓ Paid for ${fmtShort(soon)}` : `Next due ${fmtShort(soon)}${upcoming && upcoming.date !== soon ? `, sending ${fmtShort(upcoming.date)}` : ''}`}
+                        </div>
+                      )}
                     </div>
                     <div className="amount">{usd(b.amount)}</div>
                   </button>
@@ -273,52 +273,40 @@ export function BillsView({ data }: { data: AppData }) {
         ) : (
           <p className="small muted">Add rent, utilities, phone, insurance, car payment and subscriptions. Pebbles sets aside money for each before payday.</p>
         )}
-      </div>
+      </FoldCard>
 
-      <div className="card">
-        <div className="card-head">
-          <div>
-            <div className="eyebrow">Found in Your Statements</div>
-            <div className="small muted">{thorough ? 'A closer look: amounts that change, Venmo payments and known subscriptions' : 'Charges that repeat on a schedule'}</div>
-          </div>
-          {!thorough && (
-            <button className="btn small" onClick={() => setThorough(true)}>
-              <Search /> Look Again
-            </button>
-          )}
-        </div>
-        {found.length ? (
-          <div className="list">
-            {found.slice(0, 15).map((r) => (
-              <div key={r.key} className="list-item">
-                <CategoryIcon id={r.category} size={30} />
-                <div className="grow" style={{ minWidth: 0 }}>
-                  <div className="small strong ellipsis">{r.name}</div>
-                  <div className="tiny muted">
-                    {usd(r.amount)} {r.count === 1 ? '· looks like a subscription' : `${r.frequency} · seen ${r.count}×`}
-                  </div>
-                </div>
-                <button className="icon-btn" aria-label={`${r.name} isn't a bill`} title="Not a bill" onClick={() => void dismissInsight(`bill:${r.key}`)}>
-                  <X size={16} />
-                </button>
-                <button className="btn small" onClick={() => void addFound(r)}>
-                  <Plus /> Bill
-                </button>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="small muted" style={{ margin: 0 }}>
-            {data.txns.length
-              ? thorough
-                ? 'Nothing else looks like a bill. You can also turn any transaction into a bill from Budget → Spending.'
-                : 'Nothing new. Tap Look Again for a closer look.'
-              : 'Connect a bank or import statements and Pebbles will find your bills.'}
+      {reviewing && (
+        <Sheet title="Possible New Bills" onClose={() => setReviewing(false)}>
+          <p className="small ink2" style={{ marginTop: 0 }}>
+            Pebbles checks every time your accounts update. Add the ones that are bills and hide the rest.
           </p>
-        )}
-      </div>
+          {found.length ? (
+            <div className="list">
+              {found.map((r) => (
+                <div key={r.key} className="list-item">
+                  <CategoryIcon id={r.category} size={34} />
+                  <div className="grow" style={{ minWidth: 0 }}>
+                    <div className="strong ellipsis">{r.name}</div>
+                    <div className="tiny muted">
+                      {usd(r.amount)} {r.count === 1 ? '· looks like a subscription' : `${r.frequency} · seen ${r.count}×`}
+                    </div>
+                  </div>
+                  <button className="btn small ghost" onClick={() => void dismissInsight(`bill:${r.key}`)}>
+                    Not a Bill
+                  </button>
+                  <button className="btn small" onClick={() => void addFound(r)}>
+                    <Plus /> Add
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="small muted">All checked. Any transaction can also be made a bill from Budget → Spending.</p>
+          )}
+        </Sheet>
+      )}
 
-      {editing && <BillSheet bill={editing} onClose={() => setEditing(null)} />}
+      {editing && <BillSheet bill={editing} onClose={() => setEditing(null)} steadyIf={data.steadyIf} />}
     </div>
   );
 }
@@ -414,7 +402,7 @@ function withPlan(b: Bill, plan: { first: ISODate; count: number }): Bill {
   return { ...b, installments: plan, anchorDate: plan.first, dueDay: Number(plan.first.slice(8, 10)), dueMonth: null };
 }
 
-export function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }) {
+export function BillSheet({ bill, onClose, steadyIf }: { bill: Bill; onClose: () => void; steadyIf?: AppData['steadyIf'] }) {
   const [b, setB] = useState(bill);
   const isNew = !store.get('bills', bill.id);
   const billCats = CATEGORIES.filter((c) => c.group === 'bills' || ['transport', 'health', 'pets', 'household'].includes(c.id));
@@ -443,6 +431,8 @@ export function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
               // a new utility bill: ask for its amount each month from next month on (you just entered this one)
               const auto = b.amountReminder === undefined && looksVariable(b) ? { amountReminder: { day: 9, time: '10:00', doneMonth: ym(new Date()) } } : {};
               await saveBill({ ...b, ...auto, name: b.name.trim() });
+              // sending rent on a different day changes what the Bills account needs: work the top-up out fresh
+              if ((b.sendDaysLate ?? 0) !== (bill.sendDaysLate ?? 0)) await saveSettings((x) => ({ ...x, budget: { ...x.budget, billsTopUp: null } }));
               onClose();
             }}
           >
@@ -595,6 +585,7 @@ export function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
               Only use Rent to Them for the rent itself. To take half of this bill off rent, pick Split It.
             </p>
           )}
+          {b.toRoommate && <SendDay b={b} setB={setB} steadyIf={steadyIf} />}
           {split && (
             <div className="col gap-l mt">
               <Field label="Your Share" hint={`You pay ${usd(yourAmount(b))} of ${usd(b.amount)}`}>
@@ -636,9 +627,47 @@ export function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
   );
 }
 
+/** Rent to a roommate: the day you really send it, and what each choice does to the top-up. */
+function SendDay({ b, setB, steadyIf }: { b: Bill; setB: (b: Bill) => void; steadyIf?: AppData['steadyIf'] }) {
+  const fee = lateFeeDays(b);
+  const now = b.sendDaysLate ?? 0;
+  const options = useMemo(() => {
+    const others = store.list('bills').filter((x) => x.id !== b.id);
+    return Array.from({ length: Math.max(1, Math.min(fee, 15)) }, (_, k) => {
+      const st = steadyIf?.([...others, { ...b, sendDaysLate: k }]) ?? null;
+      return { k, topUp: st ? (st.catchUp ? `${usd(st.catchUp.perCheck, true)} × ${st.catchUp.checks} check${st.catchUp.checks === 1 ? '' : 's'}` : 'none') : null };
+    });
+  }, [b.id, b.amount, b.dueDay, b.frequency, b.active, fee, steadyIf]);
+  const cur = options.find((o) => o.k === now);
+  return (
+    <div className="form-grid two mt">
+      <Field label="When You Send It" hint={cur?.topUp ? `Top-up this way: ${cur.topUp}` : undefined}>
+        <select className="input" value={now} onChange={(e) => setB({ ...b, sendDaysLate: Number(e.target.value) || undefined })}>
+          {options.map((o) => (
+            <option key={o.k} value={o.k}>
+              {o.k === 0 ? 'The day it’s due' : `${o.k} day${o.k === 1 ? '' : 's'} later`}
+              {o.topUp ? ` · top-up ${o.topUp}` : ''}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Late Fees Start" hint="Pebbles never plans past this">
+        <NumberInput
+          value={fee}
+          onChange={(v) => {
+            const f = Math.min(30, Math.max(1, Math.round(v ?? 7)));
+            setB({ ...b, lateFeeDays: f, sendDaysLate: Math.min(now, f - 1) || undefined });
+          }}
+          suffix="days after"
+        />
+      </Field>
+    </div>
+  );
+}
+
 /** What's due in the next two weeks (it used to sit on Home). */
 function SoonCard({ data }: { data: AppData }) {
-  const soon = billsDueBetween(data.bills, data.today, addDays(data.today, 15)).map((x) => ({ ...x, amount: cashAmount(x.bill, data.bills, x.date) }));
+  const soon = billsDueBetween(data.bills, data.today, addDays(data.today, 15)).map((x) => ({ ...x, amount: cashAmount(x.bill, data.bills, x.due) }));
   if (!data.bills.length) return null;
   return (
     <div className="card">
@@ -652,7 +681,7 @@ function SoonCard({ data }: { data: AppData }) {
               <CategoryIcon id={b.bill.category} size={34} />
               <div className="grow">
                 <div className="strong ellipsis">{b.bill.toRoommate ? `Send for ${b.bill.name}` : b.bill.name}</div>
-                <RentMath bill={b.bill} bills={data.bills} due={b.date} />
+                <RentMath bill={b.bill} bills={data.bills} due={b.due} />
                 <div className="tiny muted">
                   {fmtDay(b.date)} · {relativeDays(b.date, data.today)}
                   {b.bill.autopay ? ' · autopay' : ''}
@@ -673,109 +702,135 @@ function SoonCard({ data }: { data: AppData }) {
 
 /** Look ahead: each paycheck in the month, with the Bills account played forward and the plan at three pay levels. */
 function MonthAhead({ data, month, checks }: { data: AppData; month: string; checks: LookAheadCheck[] }) {
-  const [openBills, setOpenBills] = useState<string | null>(null);
   if (!checks.length) return null;
-  const even = data.settings.budget.billsMode === 'even';
-  const acct = data.coverage.bills?.account.name ?? 'Bills account';
+  const total = checks.reduce((t, c) => t + c.projected.net, 0);
   return (
-    <div className="card">
-      <div className="eyebrow">Paychecks in {fmtMonth(month)}</div>
-      <div className="tiny muted" style={{ marginBottom: 6 }}>
-        {checks.every((c) => c.received)
-          ? 'What each check planned, and what really came in and went where.'
-          : checks.some((c) => c.ledger)
-            ? `${acct}, played forward check by check (${even ? 'the same amount every check' : 'just what’s due'}), and how each check splits up.`
-            : data.settings.budget.billsAccountId
-              ? 'How each check splits up.'
-              : 'How each check splits up. Pick your Bills account in Settings → Budget to see it played forward too.'}
+    <FoldCard
+      icon={<Wallet />}
+      tone="var(--jade)"
+      title={`Paychecks in ${fmtMonth(month)}`}
+      summary={`${checks.length} paycheck${checks.length === 1 ? '' : 's'}: ${checks.map((c) => fmtShort(c.period.payday)).join(', ')}`}
+      amount={usd(total, true)}
+    >
+      <div className="col" style={{ gap: 12 }}>
+        {checks.map((c) => (
+          <CheckAhead key={c.period.payday} data={data} c={c} />
+        ))}
       </div>
-      {checks.map((c) => {
-        const l = c.ledger;
-        const rows: { k: string; f: (x: LookAheadPlan) => number; tone?: boolean }[] = [
-          { k: 'Take-home', f: (x) => x.net },
-          { k: 'Bills', f: (x) => x.bills },
-          { k: 'Groceries, gas & basics', f: (x) => x.essentials },
-          { k: 'Savings', f: (x) => x.savings },
-          { k: 'Guilt-free', f: (x) => x.personal, tone: true },
-        ];
-        return (
-          <div key={c.period.payday} className="ahead-check">
-            <div className="row between">
-              <div className="strong">Paid {fmtDay(c.period.payday)}</div>
-              <span className="tiny muted">
-                work {fmtShort(c.period.start)}–{fmtShort(c.period.end)}
-              </span>
-            </div>
-            {l && (
-              <div className="coverage-math mt-s">
-                {l.movedNow ? <div className="tiny muted">Counts the {usd(l.movedNow, true)} the Bills card says to move in now for bills before this payday.</div> : null}
-                <div className="row between small">
-                  <span>In the account before payday</span>
-                  <span className={`num ${l.before < 0 ? 'bad' : ''}`}>{usd(l.before)}</span>
-                </div>
-                <div className="row between small">
-                  <span>+ From this check</span>
-                  <span className="num">+{usd(l.deposit)}</span>
-                </div>
-                <button className="row between small link-row" onClick={() => setOpenBills(openBills === c.period.payday ? null : c.period.payday)} aria-expanded={openBills === c.period.payday}>
-                  <span>
-                    − Bills until {fmtShort(l.nextPayday)} ({l.bills.length}) <span className="tiny muted">{openBills === c.period.payday ? '▴' : '▾'}</span>
-                  </span>
-                  <span className="num">−{usd(l.paid)}</span>
-                </button>
-                {openBills === c.period.payday &&
-                  l.bills.map((b) => (
-                    <div key={b.name + b.date} className="row between tiny muted" style={{ paddingLeft: 12 }}>
-                      <span>
-                        {b.name} · {fmtShort(b.date)}
-                      </span>
-                      <span className="num">−{usd(b.amount)}</span>
-                    </div>
-                  ))}
-                <div className="divider" style={{ margin: '6px 0' }} />
-                <div className="row between small">
-                  <span className="strong">Left before the next payday</span>
-                  <span className={`num strong ${l.after < 0 ? 'bad' : 'good'}`}>{usd(l.after)}</span>
-                </div>
-                {l.lowest < 0 && <div className="tiny bad">Dips to {usd(l.lowest)} during this stretch: a bill would bounce.</div>}
-              </div>
-            )}
-            {c.received && (
-              <div className="tiny muted mt-s">
-                {c.actualFrom === 'bank'
-                  ? 'Came in: what your bank shows reached your Bills account and savings after this payday.'
-                  : c.actualFrom === 'you'
-                    ? 'Came in: as you entered it (Home → Last Paycheck’s Plan → Edit).'
-                    : 'Came in: the take-home that arrived; Pebbles has no record yet of where it went, so the rest is the plan. Fix it from Home → Last Paycheck’s Plan → Edit.'}
-              </div>
-            )}
-            <div className="ahead-table mt-s">
-              <div className="ahead-row head">
-                <span />
-                <span>Average</span>
-                <span>80 h base</span>
-                <span>{c.received ? 'Came in' : 'Projected'}</span>
-              </div>
-              {rows.map((r) => (
-                <div key={r.k} className="ahead-row">
-                  <span>{r.k}</span>
-                  {[c.average, c.base, c.projected].map((x, i) => {
-                    const v = r.f(x);
-                    return (
-                      <span key={i} className={`num${r.tone ? (v < 0 ? ' bad' : ' good') : ''}`}>
-                        {usd(v, true)}
-                      </span>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
+    </FoldCard>
+  );
+}
+
+/** One paycheck of the month: where it goes, with the Bills account and the pay-level comparison a tap away. */
+function CheckAhead({ data, c }: { data: AppData; c: LookAheadCheck }) {
+  const [more, setMore] = useState<'account' | 'compare' | null>(null);
+  const [openBills, setOpenBills] = useState<string | null>(null);
+  const l = c.ledger;
+  const rows: { k: string; f: (x: LookAheadPlan) => number; tone?: boolean }[] = [
+    { k: 'Take-home', f: (x) => x.net },
+    { k: 'Bills', f: (x) => x.bills },
+    { k: 'Groceries, gas & basics', f: (x) => x.essentials },
+    { k: 'Savings', f: (x) => x.savings },
+    { k: 'Guilt-free', f: (x) => x.personal, tone: true },
+  ];
+  return (
+    <div className="check-ahead">
+      <div className="row between">
+        <div>
+          <div className="strong">{fmtDay(c.period.payday)}</div>
+          <div className="tiny muted">{c.received ? 'Came in' : `Work ${fmtShort(c.period.start)} – ${fmtShort(c.period.end)}`}</div>
+        </div>
+        <div className="big-number num">{usd(c.projected.net, true)}</div>
+      </div>
+      <div className="check-ahead-parts">
+        {rows.slice(1).map((r) => (
+          <div key={r.k} className="row between small">
+            <span className="ink2">{r.k}</span>
+            <span className={`num strong${r.tone ? (r.f(c.projected) < 0 ? ' bad' : ' good') : ''}`}>{usd(r.f(c.projected), true)}</span>
           </div>
-        );
-      })}
-      <p className="tiny muted" style={{ margin: '8px 0 0' }}>
-        Average is your usual take-home from your recent paychecks; 80 h base is two weeks at {usd(data.settings.pay.baseRate)}/h with no extras; Projected follows the days on your Shifts.
-      </p>
+        ))}
+      </div>
+      <div className="row wrap" style={{ gap: 14 }}>
+        {l && (
+          <button className="link-btn small" onClick={() => setMore(more === 'account' ? null : 'account')} aria-expanded={more === 'account'}>
+            {more === 'account' ? 'Hide' : 'Show'} the Bills Account
+          </button>
+        )}
+        <button className="link-btn small" onClick={() => setMore(more === 'compare' ? null : 'compare')} aria-expanded={more === 'compare'}>
+          {more === 'compare' ? 'Hide' : 'Compare'} Pay Levels
+        </button>
+      </div>
+      {l && more === 'account' && (
+        <div className="coverage-math mt-s">
+          {l.movedNow ? <div className="tiny muted">Counts the {usd(l.movedNow, true)} the Bills card says to move in now for bills before this payday.</div> : null}
+          <div className="row between small">
+            <span>In the account before payday</span>
+            <span className={`num ${l.before < 0 ? 'bad' : ''}`}>{usd(l.before)}</span>
+          </div>
+          <div className="row between small">
+            <span>+ From this check</span>
+            <span className="num">+{usd(l.deposit)}</span>
+          </div>
+          <button className="row between small link-row" onClick={() => setOpenBills(openBills === c.period.payday ? null : c.period.payday)} aria-expanded={openBills === c.period.payday}>
+            <span>
+              − Bills until {fmtShort(l.nextPayday)} ({l.bills.length}) <span className="tiny muted">{openBills === c.period.payday ? '▴' : '▾'}</span>
+            </span>
+            <span className="num">−{usd(l.paid)}</span>
+          </button>
+          {openBills === c.period.payday &&
+            l.bills.map((b) => (
+              <div key={b.name + b.date} className="row between tiny muted" style={{ paddingLeft: 12 }}>
+                <span>
+                  {b.name} · {fmtShort(b.date)}
+                </span>
+                <span className="num">−{usd(b.amount)}</span>
+              </div>
+            ))}
+          <div className="divider" style={{ margin: '6px 0' }} />
+          <div className="row between small">
+            <span className="strong">Left before the next payday</span>
+            <span className={`num strong ${l.after < 0 ? 'bad' : 'good'}`}>{usd(l.after)}</span>
+          </div>
+          {l.lowest < 0 && <div className="tiny bad">Dips to {usd(l.lowest)} during this stretch: a bill would bounce.</div>}
+        </div>
+      )}
+      {more === 'compare' && (
+        <>
+          {c.received && (
+            <div className="tiny muted mt-s">
+              {c.actualFrom === 'bank'
+                ? 'Came in: what your bank shows reached your Bills account and savings after this payday.'
+                : c.actualFrom === 'you'
+                  ? 'Came in: as you entered it (Home → Last Paycheck’s Plan → Edit).'
+                  : 'Came in: the take-home that arrived; Pebbles has no record yet of where it went, so the rest is the plan. Fix it from Home → Last Paycheck’s Plan → Edit.'}
+            </div>
+          )}
+          <div className="ahead-table mt-s">
+            <div className="ahead-row head">
+              <span />
+              <span>Average</span>
+              <span>80 h base</span>
+              <span>{c.received ? 'Came in' : 'Projected'}</span>
+            </div>
+            {rows.map((r) => (
+              <div key={r.k} className="ahead-row">
+                <span>{r.k}</span>
+                {[c.average, c.base, c.projected].map((x, i) => {
+                  const v = r.f(x);
+                  return (
+                    <span key={i} className={`num${r.tone ? (v < 0 ? ' bad' : ' good') : ''}`}>
+                      {usd(v, true)}
+                    </span>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+          <p className="tiny muted" style={{ margin: '8px 0 0' }}>
+            Average is your usual take-home; 80 h base is two weeks at {usd(data.settings.pay.baseRate)}/h with no extras{c.received ? '' : '; Projected follows your Shifts'}.
+          </p>
+        </>
+      )}
     </div>
   );
 }

@@ -36,13 +36,13 @@ import { paydayMoves, type Move } from '../core/moves';
 import { threePaycheckMonths } from '../core/budget';
 import { actualSplit } from '../core/actual';
 import { estimateReturn, type ReturnEstimate } from '../core/taxreturn';
-import type { DriveEntry, GasPrice, MealPlanEntry, PantryItem, Recipe, ShopItem, Staple } from '../core/types';
+import type { DriveEntry, GasPrice, PantryItem, ShopItem, Staple } from '../core/types';
 import { paypalFundingAccount, paypalInFlight, withInFlight, type InFlight } from '../core/paypal';
 import { drivingStats, trustworthy, type DrivingStats } from '../core/driving';
 import { round2 } from '../core/money';
 import { dailyPayAdvances, type Advances } from '../core/dailypay';
 import { emergencyStatus, type EmergencyStatus } from '../core/emergency';
-import { billsAccount, billsLedger, coverage, spendingAccount, steadyBillsPlan, type Coverage, type LedgerCycle } from '../core/coverage';
+import { billsAccount, billsLedger, coverage, spendingAccount, steadyBillsPlan, type Coverage, type SteadyPlan, type LedgerCycle } from '../core/coverage';
 
 export function useVersion(): number {
   return useSyncExternalStore(store.subscribe, store.getVersion);
@@ -131,6 +131,8 @@ export interface AppData {
   savingsAvg: { perCheck: number; basis: 'deposits' | 'paychecks' | 'estimate'; count: number; avgNet?: number };
   /** the same forecast with changed goals and some extra saved each check (for trying out a choice) */
   forecastWith: (goals: Goal[], extraPerCheck: number) => Map<string, GoalForecast>;
+  /** the same-every-check plan worked out fresh for a changed set of bills (null when bills aren't set up that way) */
+  steadyIf: (bills: Bill[]) => SteadyPlan | null;
   planFor: (index: number) => {
     period: Period;
     estimate: PaycheckEstimate;
@@ -152,8 +154,6 @@ export interface AppData {
   pantryGone: PantryItem[];
   shoplist: ShopItem[];
   staples: Staple[];
-  customRecipes: Recipe[];
-  mealPlan: MealPlanEntry[];
   gasPrices: GasPrice[];
 }
 
@@ -307,6 +307,12 @@ export function computeData(version: number, today: ISODate): AppData {
   // before the check: what it has to add for bills through the check after it; after it landed: what's still missing
   // "same amount every check": one steady amount that a 12-month run-through shows pays every bill on time
   const nextIdx = nextPayday === upPeriod.payday ? upPeriod.index : upPeriod.index + 1;
+  const maxTopUp = settings.budget.maxTopUp ?? Math.max(25, Math.round((upcoming.net * 0.1) / 5) * 5);
+  const steadyPaydays = Array.from({ length: 28 }, (_, k) => periodByIndex(settings.pay, nextIdx + k).payday);
+  const steadyIf: AppData['steadyIf'] = (bs) =>
+    settings.budget.billsAccountId && cov.bills && settings.budget.billsMode === 'even'
+      ? steadyBillsPlan({ balance: cov.bills.balance, bills: bs, txns, today, paydays: steadyPaydays, maxTopUp })
+      : null;
   const steady =
     settings.budget.billsAccountId && cov.bills && settings.budget.billsMode === 'even'
       ? steadyBillsPlan({
@@ -314,9 +320,9 @@ export function computeData(version: number, today: ISODate): AppData {
           bills,
           txns,
           today,
-          paydays: Array.from({ length: 28 }, (_, k) => periodByIndex(settings.pay, nextIdx + k).payday),
+          paydays: steadyPaydays,
           prior: topUpPrior(settings.budget.billsTopUp, periodByIndex(settings.pay, nextIdx).payday, settings.pay),
-          maxTopUp: settings.budget.maxTopUp ?? Math.max(25, Math.round((upcoming.net * 0.1) / 5) * 5),
+          maxTopUp,
         })
       : null;
   if (cov.bills) cov.bills.steady = steady;
@@ -549,24 +555,6 @@ export function computeData(version: number, today: ISODate): AppData {
     apy: gAcct?.apy ?? null,
     startBalance: gAcct?.balance ?? undefined,
   };
-  const forecast = forecastGoals({
-    ...forecastOpts,
-    goals: forecastGoalsList(goals),
-    firstAllocations: plan.allocations,
-    firstAmount: plan.savings,
-    savingsPerCheck: savingsAvg.perCheck,
-    cap: Math.max(plan.savingsCap ?? plan.savings, plan.savings, savingsAvg.perCheck),
-  });
-  const goalForecast = forecast.byGoal;
-
-  const forecastWith: AppData['forecastWith'] = (gs, extra) =>
-    forecastGoals({
-      ...forecastOpts,
-      goals: forecastGoalsList(gs),
-      savingsPerCheck: savingsAvg.perCheck + extra,
-      cap: Math.max(plan.savingsCap ?? plan.savings, plan.savings, savingsAvg.perCheck) + extra,
-    }).byGoal;
-
   // the Bills account played forward for about 14 months, worked out once
   let ledgerCache: LedgerCycle[] | null = null;
   const ledger = () => {
@@ -670,19 +658,36 @@ export function computeData(version: number, today: ISODate): AppData {
     const periods = Array.from({ length: 27 }, (_, k) => periodByIndex(settings.pay, upPeriod.index + k));
     const run = (level: 'average' | 'base' | 'projected') => {
       const amounts = periods.map((pp) => checkPlans(pp)[level].savings);
+      const usual = round2(amounts.slice(1).reduce((t, x) => t + x, 0) / Math.max(1, amounts.length - 1));
       return forecastGoals({
         ...forecastOpts,
         goals: forecastGoalsList(goals),
         ...(level === 'projected' ? { firstAllocations: plan.allocations, firstAmount: plan.savings } : {}),
-        savingsPerCheck: savingsAvg.perCheck,
-        perCheckAt: (k: number) => amounts[k] ?? savingsAvg.perCheck,
+        savingsPerCheck: usual,
+        perCheckAt: (k: number) => amounts[k] ?? usual,
         cap: Number.POSITIVE_INFINITY,
-        checks: 27,
+        checks: 53,
       });
     };
     sfCache = { average: run('average'), base: run('base'), projected: run('projected') };
     return sfCache;
   };
+  // the goal dates come from the same checks as the savings graph (each future check's own plan at your average pay),
+  // so a goal can't say it's ready before the graph has the money. Past the year of planned checks, their average.
+  const longRun = (gs: Goal[], extra: number) => {
+    const amounts = Array.from({ length: 27 }, (_, k) => checkPlans(periodByIndex(settings.pay, upPeriod.index + k)).average.savings);
+    const usual = round2(amounts.slice(1).reduce((t, x) => t + x, 0) / Math.max(1, amounts.length - 1));
+    return forecastGoals({
+      ...forecastOpts,
+      goals: forecastGoalsList(gs),
+      savingsPerCheck: usual + extra,
+      perCheckAt: (k: number) => (amounts[k] ?? usual) + extra,
+      cap: Number.POSITIVE_INFINITY,
+    });
+  };
+  const forecast = longRun(goals, 0);
+  const goalForecast = forecast.byGoal;
+  const forecastWith: AppData['forecastWith'] = (gs, extra) => longRun(gs, extra).byGoal;
 
   // this year's paychecks: estimated vs paid vs saved, and a rough tax return from this year's stubs
   const payStats: AppData['payStats'] = (() => {
@@ -737,6 +742,7 @@ export function computeData(version: number, today: ISODate): AppData {
     forecast,
     savingsAvg,
     forecastWith,
+    steadyIf,
     planFor,
     version,
     today,
@@ -798,8 +804,6 @@ export function computeData(version: number, today: ISODate): AppData {
     })(),
     shoplist: store.list('shoplist').sort((a, b) => a.addedAt - b.addedAt),
     staples: store.list('staples').sort((a, b) => a.createdAt - b.createdAt),
-    customRecipes: store.list('recipes'),
-    mealPlan: store.list('mealplan').sort((a, b) => a.addedAt - b.addedAt),
     gasPrices,
   };
 }

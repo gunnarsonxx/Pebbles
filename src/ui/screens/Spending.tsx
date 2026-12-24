@@ -1,17 +1,14 @@
 import { useMemo, useState } from 'react';
-import { CalendarPlus, ChevronLeft, ChevronRight, Search, Upload, Undo2 } from 'lucide-react';
+import { CalendarPlus, ChevronLeft, ChevronRight, Landmark, ReceiptText, Search } from 'lucide-react';
 import type { AppData } from '../../data/useData';
 import { CategoryBars, MonthBars } from '../charts';
-import { CategoryIcon, Empty, Field, Segmented, Sheet, ToggleRow, TextInput, useToast } from '../components';
-import { GroceriesView } from './Groceries';
-import { AccountsView } from './Accounts';
-import { ImportSheet } from '../sheets/ImportSheet';
+import { CategoryIcon, Empty, Field, FoldCard, Sheet, ToggleRow, TextInput, useToast } from '../components';
 import { summarizeMonth, monthsWithData } from '../../core/analytics';
-import { addMonths, fmtDay, fmtMonth, fmtShort, monthKey } from '../../core/dates';
+import { addMonths, fmtDay, fmtMonth, monthKey } from '../../core/dates';
 import { CATEGORIES, categoryOf, GROUP_LABEL, type CategoryGroup } from '../../core/categories';
 import { usd } from '../../core/money';
 import { topMerchants } from '../../core/insights';
-import { recategorize, undoImport, updateTransaction } from '../../data/actions';
+import { recategorize, updateTransaction } from '../../data/actions';
 import { GROUP_COLOR } from '../components';
 import type { Bill, Transaction } from '../../core/types';
 import { BillSheet, billFromTransaction } from './Bills';
@@ -49,33 +46,12 @@ function ReceiptBreakdown({ data, month }: { data: AppData; month: string }) {
   );
 }
 
-export function SpendingScreen({ data, openSettings }: { data: AppData; openSettings: () => void }) {
-  const [view, setView] = useState<'txns' | 'groceries' | 'accounts'>('txns');
-  return (
-    <div>
-      <div style={{ marginBottom: 14, maxWidth: 520 }}>
-        <Segmented
-          value={view}
-          options={[
-            { value: 'txns', label: 'Transactions' },
-            { value: 'groceries', label: 'Groceries' },
-            { value: 'accounts', label: 'Accounts' },
-          ]}
-          onChange={setView}
-        />
-      </div>
-      {view === 'txns' && <TransactionsView data={data} />}
-      {view === 'groceries' && <GroceriesView data={data} openSettings={openSettings} />}
-      {view === 'accounts' && <AccountsView data={data} openSettings={openSettings} />}
-    </div>
-  );
-}
-
-export function TransactionsView({ data }: { data: AppData }) {
+export function TransactionsView({ data, openImport }: { data: AppData; openImport: () => void }) {
   const months = monthsWithData(data.txns);
-  const latest = months[months.length - 1] ?? monthKey(data.today);
+  const thisMonth = monthKey(data.today);
+  const latest = months[months.length - 1] ?? thisMonth;
   const [month, setMonth] = useState<string>(latest);
-  const [importing, setImporting] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [catFilter, setCatFilter] = useState<string | null>(null);
   const [editing, setEditing] = useState<Transaction | null>(null);
@@ -84,11 +60,11 @@ export function TransactionsView({ data }: { data: AppData }) {
   const sum = useMemo(() => summarizeMonth(data.txns, month), [data.txns, month]);
   const series = useMemo(
     () =>
-      Array.from({ length: 6 }, (_, k) => addMonths(month, k - 5)).map((m) => {
+      Array.from({ length: 6 }, (_, k) => addMonths(thisMonth, k - 5)).map((m) => {
         const s = summarizeMonth(data.txns, m);
         return { month: m, income: s.income, spending: s.spending };
       }),
-    [data.txns, month],
+    [data.txns, thisMonth],
   );
 
   const groups: CategoryGroup[] = ['bills', 'essentials', 'personal'];
@@ -103,22 +79,24 @@ export function TransactionsView({ data }: { data: AppData }) {
   const monthTxns = data.txns.filter((t) => monthKey(t.date) === month);
   const filtered = monthTxns.filter((t) => (!catFilter || t.category === catFilter) && (!query || (t.description + ' ' + t.merchant).toLowerCase().includes(query.toLowerCase())));
   const visible = showAll ? filtered : filtered.slice(0, 60);
+  const byDay = [...visible.reduce((m, t) => m.set(t.date, [...(m.get(t.date) ?? []), t]), new Map<string, Transaction[]>())];
+  const synced = Math.max(0, ...data.links.map((l) => l.lastSync ?? 0));
+  const checked = synced ? ` · checked ${new Date(synced).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : '';
   const merchants = topMerchants(data.txns, month, 5);
 
   if (!data.txns.length) {
     return (
       <div>
         <div className="card">
-          <Empty icon={<Upload className="big" />} title="Bring in your bank statements">
-            Pebbles reads CSV, QFX/OFX and PDF statements, sorts every purchase into a category and works out what you bring in and spend each month.
+          <Empty icon={<Landmark className="big" />} title="No spending yet">
+            Connect a bank, or bring in statements from your bank’s website, and Pebbles sorts every purchase into a category.
           </Empty>
           <div className="center">
-            <button className="btn primary" onClick={() => setImporting(true)}>
-              <Upload /> Import Statements
+            <button className="btn primary" onClick={openImport}>
+              Open Connections
             </button>
           </div>
         </div>
-        {importing && <ImportSheet data={data} onClose={() => setImporting(false)} />}
       </div>
     );
   }
@@ -131,13 +109,10 @@ export function TransactionsView({ data }: { data: AppData }) {
             <ChevronLeft />
           </button>
           <h2 style={{ minWidth: 150, textAlign: 'center' }}>{fmtMonth(month)}</h2>
-          <button className="icon-btn" onClick={() => setMonth(addMonths(month, 1))} aria-label="Next month">
+          <button className="icon-btn" onClick={() => setMonth(addMonths(month, 1))} disabled={month >= thisMonth} style={month >= thisMonth ? { opacity: 0.3 } : undefined} aria-label="Next month">
             <ChevronRight />
           </button>
         </div>
-        <button className="btn primary small" onClick={() => setImporting(true)}>
-          <Upload /> Import
-        </button>
       </div>
 
       <div className="grid three">
@@ -175,7 +150,17 @@ export function TransactionsView({ data }: { data: AppData }) {
               </span>
             ))}
           </div>
-          {catRows.length ? <CategoryBars rows={catRows} onPick={(id) => setCatFilter(id === catFilter ? null : id)} /> : <p className="small muted">No spending this month.</p>}
+          {catRows.length ? (
+            <CategoryBars
+              rows={catRows}
+              onPick={(id) => {
+                setCatFilter(id === catFilter ? null : id);
+                if (id !== catFilter) setListOpen(true);
+              }}
+            />
+          ) : (
+            <p className="small muted">No spending this month.</p>
+          )}
         </div>
       </div>
 
@@ -196,84 +181,59 @@ export function TransactionsView({ data }: { data: AppData }) {
         </div>
       )}
 
-      <div className="card mt">
-        <div className="row between wrap" style={{ marginBottom: 6 }}>
-          <div>
-            <div className="eyebrow">Transactions</div>
-            {data.links.length > 0 && (
-              <div className="tiny muted">
-                {(() => {
-                  const last = Math.max(0, ...data.links.map((l) => l.lastSync ?? 0));
-                  return last ? `From your banks · checked ${new Date(last).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'Waiting for your banks';
-                })()}
-              </div>
-            )}
-          </div>
-          <div className="input-wrap" style={{ maxWidth: 260, flex: 1 }}>
+      <div className="mt">
+        <FoldCard
+          icon={<ReceiptText />}
+          title="Transactions"
+          summary={`${filtered.length} in ${fmtMonth(month)}${catFilter ? ` · ${categoryOf(catFilter).name} only` : ''}${checked}`}
+          open={listOpen}
+          onToggle={setListOpen}
+        >
+          <div className="input-wrap">
             <Search size={16} className="prefix" />
-            <input className="input has-prefix" style={{ minHeight: 38, paddingLeft: 36 }} placeholder="Search" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input
+              className="input has-prefix"
+              style={{ minHeight: 42, paddingLeft: 36 }}
+              placeholder="Search"
+              aria-label="Search transactions"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
           </div>
-        </div>
-        <div className="list">
-          {visible.map((t) => (
-            <button key={t.id} className="list-item" onClick={() => setEditing(t)}>
-              <CategoryIcon id={t.category} />
-              <div className="grow">
-                <div className="strong ellipsis">{t.merchant || t.description}</div>
-                <div className="tiny muted ellipsis">
-                  {t.pending && (
-                    <span className="badge warn" style={{ marginRight: 6, padding: '1px 6px', fontSize: 10 }}>
-                      Pending
-                    </span>
-                  )}
-                  {fmtShort(t.date)} · {categoryOf(t.category).name}
-                  {t.dupOf ? ' · paid via PayPal (counted there)' : t.excluded ? ' · not counted' : ''}
-                </div>
+          {byDay.map(([day, list]) => (
+            <div key={day}>
+              <div className="row between tiny muted txn-day">
+                <span className="strong">{fmtDay(day)}</span>
+                <span className="num">{usd(list.filter((t) => !t.excluded).reduce((x, t) => x + t.amount, 0))}</span>
               </div>
-              <div className={`amount ${t.amount > 0 ? 'in' : ''}`} style={t.excluded ? { opacity: 0.5 } : undefined}>
-                {t.amount > 0 ? '+' : ''}
-                {usd(t.amount)}
-              </div>
-            </button>
+              {list.map((t) => (
+                <button key={t.id} className="list-item" style={{ width: '100%', color: 'inherit', textAlign: 'left', padding: '8px 0' }} onClick={() => setEditing(t)}>
+                  <CategoryIcon id={t.category} size={34} />
+                  <div className="grow" style={{ minWidth: 0 }}>
+                    <div className="strong ellipsis">{t.merchant || t.description}</div>
+                    <div className="tiny muted ellipsis">
+                      {categoryOf(t.category).name}
+                      {t.pending ? ' · pending' : ''}
+                      {t.dupOf ? ' · paid via PayPal (counted there)' : t.excluded ? ' · not counted' : ''}
+                    </div>
+                  </div>
+                  <div className={`amount ${t.amount > 0 ? 'in' : ''}`} style={t.excluded ? { opacity: 0.5 } : undefined}>
+                    {t.amount > 0 ? '+' : ''}
+                    {usd(t.amount)}
+                  </div>
+                </button>
+              ))}
+            </div>
           ))}
-          {!filtered.length && (
-            <p className="small muted" style={{ padding: 12 }}>
-              No transactions match.
-            </p>
+          {!filtered.length && <p className="small muted">No transactions match.</p>}
+          {filtered.length > visible.length && (
+            <button className="btn block mt" onClick={() => setShowAll(true)}>
+              Show all {filtered.length}
+            </button>
           )}
-        </div>
-        {filtered.length > visible.length && (
-          <button className="btn block mt" onClick={() => setShowAll(true)}>
-            Show all {filtered.length}
-          </button>
-        )}
+        </FoldCard>
       </div>
 
-      {data.imports.length > 0 && (
-        <div className="card mt">
-          <div className="eyebrow" style={{ marginBottom: 6 }}>
-            Imported Files
-          </div>
-          <div className="list">
-            {data.imports.slice(0, 12).map((i) => (
-              <div key={i.id} className="list-item">
-                <div className="grow">
-                  <div className="strong ellipsis">{i.fileName}</div>
-                  <div className="tiny muted">
-                    {data.accounts.find((a) => a.id === i.accountId)?.name ?? 'Account'} · {i.count} transactions
-                    {i.from ? ` · ${fmtShort(i.from)} – ${fmtShort(i.to ?? i.from)}` : ''}
-                  </div>
-                </div>
-                <button className="btn ghost small" onClick={() => void undoImport(i.id)}>
-                  <Undo2 /> Undo
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {importing && <ImportSheet data={data} onClose={() => setImporting(false)} />}
       {editing && <TxnSheet txn={editing} onClose={() => setEditing(null)} />}
     </div>
   );

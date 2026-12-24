@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { isCanada } from '../../core/canada';
-import { ChefHat, Fuel, Landmark, Store } from 'lucide-react';
+import { Fuel, Landmark, Store } from 'lucide-react';
 import { Field, Segmented, TextInput, useToast } from '../components';
 import { findKrogerStores, refreshStorePrices } from '../../data/groceryActions';
 import type { KrogerLocation } from '../../core/kroger';
@@ -228,13 +228,6 @@ export function SetupGuide({ s }: { s: Settings }) {
       cost: 'Free',
     },
     {
-      name: 'More Recipes (Spoonacular)',
-      done: !!i.spoonacularKey,
-      what: 'Hundreds of thousands more recipes, found from what’s in your kitchen. Optional.',
-      how: 'Steps are in Recipes below.',
-      cost: 'Free',
-    },
-    {
       name: 'Gas Station Prices (Google)',
       done: !!i.googlePlacesKey,
       what: 'Today’s prices at stations near you. Optional.',
@@ -268,38 +261,6 @@ export function SetupGuide({ s }: { s: Settings }) {
             </div>
           </div>
         ))}
-      </div>
-    </div>
-  );
-}
-
-export function RecipeSettings({ s, set }: { s: Settings; set: SetFn }) {
-  const i = s.integrations;
-  const up = (patch: Partial<Settings['integrations']>) => set((x) => ({ ...x, integrations: { ...x.integrations, ...patch } }));
-  return (
-    <div className="card">
-      <div className="row" style={{ marginBottom: 12 }}>
-        <ChefHat />
-        <h2 className="grow">Recipes</h2>
-      </div>
-      <div className="col gap-l">
-        <p className="small ink2" style={{ margin: 0 }}>
-          Pebbles always searches TheMealDB. Add a free Spoonacular key and it also searches 365,000+ more recipes, all at once, ranked by how much of each recipe you already have.
-        </p>
-        <div>
-          <div className="strong small">Spoonacular · 365,000+ recipes</div>
-          <ol className="small ink2" style={{ margin: '4px 0 8px', paddingLeft: 18 }}>
-            <li>
-              Go to <strong>spoonacular.com/food-api</strong> and choose <strong>Start Now</strong> (the free plan, about 150 searches a day).
-            </li>
-            <li>
-              Open <strong>Profile → Show API Key</strong> and paste it here.
-            </li>
-          </ol>
-          <Field label="Spoonacular API Key">
-            <TextInput type="password" value={i.spoonacularKey ?? ''} onChange={(v) => up({ spoonacularKey: v.trim() })} />
-          </Field>
-        </div>
       </div>
     </div>
   );

@@ -1,7 +1,7 @@
 // Bills and paydays as a calendar file (.ics) any phone calendar can import, including
 // Samsung Calendar. Each bill is one repeating event with a reminder the day before.
 import { addDays } from './dates';
-import { billDueDates, yourAmount, installmentDates } from './budget';
+import { cashDates, yourAmount, installmentDates } from './budget';
 import type { Bill, ISODate } from './types';
 
 const fold = (line: string) => {
@@ -20,10 +20,12 @@ const day = (d: ISODate) => d.replace(/-/g, '');
 const money = (n: number) => `$${n.toFixed(2)}`;
 
 function firstDue(b: Bill, from: ISODate): ISODate {
-  return billDueDates(b, from, addDays(from, 400))[0] ?? from;
+  return cashDates(b, from, addDays(from, 400))[0]?.date ?? from;
 }
 
-function rrule(b: Bill): string {
+function rrule(b: Bill, start: ISODate): string {
+  // rent you send a few days late repeats on the day you send it
+  if (b.toRoommate && b.sendDaysLate && b.frequency === 'monthly') return `RRULE:FREQ=MONTHLY;BYMONTHDAY=${Number(start.slice(8))}`;
   switch (b.frequency) {
     case 'monthly':
       return `RRULE:FREQ=MONTHLY;BYMONTHDAY=${b.dueDay > 28 ? -1 : b.dueDay}`;
@@ -58,7 +60,7 @@ export function billsCalendar(bills: Bill[], today: ISODate, firstPayday?: ISODa
       `DTSTAMP:${stamp}`,
       `DTSTART;VALUE=DATE:${day(start)}`,
       `DTEND;VALUE=DATE:${day(addDays(start, 1))}`,
-      left != null ? `${rrule(b)};COUNT=${left}` : rrule(b),
+      left != null ? `${rrule(b, start)};COUNT=${left}` : rrule(b, start),
       fold(`SUMMARY:${esc(`${b.name} ${money(b.amount)}${amt !== b.amount ? ` (your share ${money(amt)})` : ''}${b.autopay ? ' · autopay' : ''}`)}`),
       fold(`DESCRIPTION:${esc('From Pebbles. Change bills in Pebbles, then add the calendar again.')}`),
       'TRANSP:TRANSPARENT',

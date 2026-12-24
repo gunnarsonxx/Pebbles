@@ -6,6 +6,8 @@ import { SplitBar } from '../charts';
 import { CategoryIcon, GemIcon } from '../components';
 import { CoverageCard, PastPlanCard } from '../AutopilotCards';
 import { useState } from 'react';
+import { RoommateCard } from '../RoommateCard';
+import { periodByIndex } from '../../core/pay';
 import { monthlyBillsTotal } from '../../core/budget';
 import { detectRecurring } from '../../core/analytics';
 import { fmtDay, fmtShort, addDays } from '../../core/dates';
@@ -28,6 +30,7 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
       </div>
     );
 
+  const lastPayday = periodByIndex(data.settings.pay, upcoming.period.index - 1).payday;
   const isPayday = data.coverage.nextPayday === data.today;
   const planCard = (
     <div className="card">
@@ -127,14 +130,16 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
       {isPayday ? (
         <>
           <CoverageCard data={data} />
+          <RoommateCard data={data} />
           <div className="mt" />
           {planCard}
         </>
       ) : (
         <>
           <CoverageCard data={data} part="now" />
+          <RoommateCard data={data} />
           <button className="link-btn small mt" onClick={() => setBack(1)}>
-            See This Paycheck’s Plan
+            See the Plan for Your {fmtShort(lastPayday)} Paycheck
           </button>
           <button className="card mt row between" style={{ width: '100%', textAlign: 'left' }} onClick={() => setAhead(!ahead)} aria-expanded={ahead}>
             <div>
@@ -172,7 +177,7 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
                     .map((x) => x.bill.name)
                     .join(', ')}${plan.billsDue.length > 3 ? '…' : ''}`
                 : 'Calendar, suggestions and roommate split'}
-              {recurring.length ? ` · ${recurring.length} found in your statements` : ''}
+              {recurring.length ? ` · ${recurring.length} possible new bill${recurring.length === 1 ? '' : 's'}` : ''}
             </div>
           </div>
           <ChevronRight size={18} className="muted" />

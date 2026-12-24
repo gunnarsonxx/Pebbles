@@ -6,7 +6,6 @@ import type { AppData } from '../../data/useData';
 import { Empty, Segmented, useToast, Fold, ShowMore } from '../components';
 import { PantryView, ShoppingListView } from './Pantry';
 import { GasView } from './Gas';
-import { MealsView } from './Meals';
 import { ReceiptSheet } from '../sheets/ReceiptSheet';
 import { DEPT_LABEL, WANT_DEPTS, extrasOn, monthlyGroceryNeed, receiptItemsTotal, sameProduct } from '../../core/groceries';
 import { fmtShort } from '../../core/dates';
@@ -332,11 +331,11 @@ export function GroceriesView({ data, openSettings }: { data: AppData; openSetti
   );
 }
 
-type GView = 'list' | 'pantry' | 'meals' | 'trips' | 'gas';
+type GView = 'list' | 'pantry' | 'trips' | 'gas';
 
 /** Groceries and gas: what you have, what to buy, what it costs, and where. */
 export function GroceriesScreen({ data, go, view, setView }: { data: AppData; go: GoTo; view?: string; setView: (v: string) => void }) {
-  const v: GView = view === 'pantry' || view === 'meals' || view === 'trips' || view === 'gas' ? view : 'list';
+  const v: GView = view === 'pantry' || view === 'trips' || view === 'gas' ? view : 'list';
   return (
     <div>
       <div className="subnav">
@@ -345,7 +344,6 @@ export function GroceriesScreen({ data, go, view, setView }: { data: AppData; go
           options={[
             { value: 'list', label: 'List' },
             { value: 'pantry', label: 'Pantry' },
-            { value: 'meals', label: 'Meals' },
             { value: 'trips', label: 'Receipts' },
             { value: 'gas', label: 'Gas' },
           ]}
@@ -354,7 +352,6 @@ export function GroceriesScreen({ data, go, view, setView }: { data: AppData; go
       </div>
       {v === 'list' && <ShoppingListView data={data} openPantry={() => setView('pantry')} openTrips={() => setView('trips')} />}
       {v === 'pantry' && <PantryView data={data} />}
-      {v === 'meals' && <MealsView data={data} openPantry={() => setView('pantry')} />}
       {v === 'trips' && <GroceriesView data={data} openSettings={() => go('settings', 'connections')} />}
       {v === 'gas' && <GasView data={data} go={go} />}
     </div>

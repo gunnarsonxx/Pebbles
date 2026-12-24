@@ -30,7 +30,7 @@ export function BudgetScreen({ data, go, view, setView }: { data: AppData; go: G
       </div>
       {v === 'plan' && <PlanScreen data={data} go={go} />}
       {v === 'bills' && <BillsView data={data} />}
-      {v === 'spending' && <TransactionsView data={data} />}
+      {v === 'spending' && <TransactionsView data={data} openImport={() => go('settings', 'connections')} />}
       {v === 'notes' && <NotesView data={data} />}
       {v === 'accounts' && <AccountsView data={data} openSettings={() => go('settings', 'connections')} />}
     </div>

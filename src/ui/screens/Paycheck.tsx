@@ -1,6 +1,6 @@
 import { Fragment, useMemo, useState } from 'react';
 import { isCanada, PROVINCES } from '../../core/canada';
-import { CalendarDays, ChevronLeft, ChevronRight, FileText, Plus, RotateCcw, Sprout, Info, Moon, Clock, Sparkles } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileText, Plus, RotateCcw, Sprout, Info, Moon, Clock, Sparkles } from 'lucide-react';
 import type { AppData } from '../../data/useData';
 import { DayEditor } from '../sheets/DayEditor';
 import { ReceiveSheet } from '../sheets/ReceiveSheet';
@@ -45,16 +45,7 @@ export function PaycheckScreen({ data, go, view, setView }: { data: AppData; go:
         />
       </div>
       {v === 'paycheck' ? (
-        <PaycheckView
-          data={data}
-          go={go}
-          idx={payIdx ?? data.upcoming.period.index}
-          setIdx={(i) => setPayIdx(i === data.upcoming.period.index ? null : i)}
-          openShifts={(i) => {
-            setShiftIdx(i === nowIdx ? null : i);
-            setView('shifts');
-          }}
-        />
+        <PaycheckView data={data} go={go} idx={payIdx ?? data.upcoming.period.index} setIdx={(i) => setPayIdx(i === data.upcoming.period.index ? null : i)} />
       ) : (
         <ShiftsView
           data={data}
@@ -71,7 +62,7 @@ export function PaycheckScreen({ data, go, view, setView }: { data: AppData; go:
   );
 }
 
-function PaycheckView({ data, idx, setIdx, openShifts }: { data: AppData; go: GoTo; idx: number; setIdx: (i: number) => void; openShifts: (i: number) => void }) {
+function PaycheckView({ data, idx, setIdx }: { data: AppData; go: GoTo; idx: number; setIdx: (i: number) => void }) {
   const toast = useToast();
   const offset = idx - data.upcoming.period.index;
   const setOffset = (o: number) => setIdx(data.upcoming.period.index + o);
@@ -81,7 +72,6 @@ function PaycheckView({ data, idx, setIdx, openShifts }: { data: AppData; go: Go
   const { settings } = data;
   const period = periodByIndex(settings.pay, data.upcoming.period.index + offset);
   const est = useMemo(() => (offset === 0 ? data.upcoming : estimatePaycheck(period, settings, data.rates, data.workdays, data.rulesFile, data.calibration)), [offset, data, period, settings]);
-  const days = rangeDays(period.start, period.end);
   const record = data.paychecks.get(period.start);
   // a pay stub for this period: its own hours and gross, not your usual schedule
   const stub = data.paystubs.find((x) => {
@@ -92,9 +82,7 @@ function PaycheckView({ data, idx, setIdx, openShifts }: { data: AppData; go: Go
   const rates = allRates(settings.pay.baseRate, data.rates);
   const g = est.gross;
   const w = est.withholding;
-  const edits = days.filter((d) => data.workdays.has(d));
-
-  const overnight = shiftSplit(settings.pay).overnight;
+  const [mathOpen, setMathOpen] = useState(false);
 
   const label = offset === 0 ? 'Next Paycheck' : offset < 0 ? (offset === -1 ? 'Previous Paycheck' : `${-offset} Paychecks Ago`) : offset === 1 ? 'The One After' : `${offset} Paychecks Ahead`;
 
@@ -150,6 +138,9 @@ function PaycheckView({ data, idx, setIdx, openShifts }: { data: AppData; go: Go
                 {record.actualNet >= record.estimatedNet ? '▲' : '▼'} {usd(Math.abs(record.actualNet - record.estimatedNet))} vs. the {usd(record.estimatedNet)} estimate
               </div>
             )}
+            <button className="btn block mt" onClick={() => setStubOpen(true)}>
+              <FileText /> Upload Pay Stub
+            </button>
           </div>
 
           {diffDays(period.payday, data.today) <= 1 && (
@@ -164,24 +155,6 @@ function PaycheckView({ data, idx, setIdx, openShifts }: { data: AppData; go: Go
               <ChevronRight size={18} className="muted" />
             </button>
           )}
-
-          <button className="card action-card" onClick={() => openShifts(period.index)}>
-            <span className="list-icon" style={{ background: 'var(--income)', color: '#fff' }}>
-              {overnight ? <Moon /> : <CalendarDays />}
-            </span>
-            <div className="grow">
-              <div className="strong">
-                {stubbed && record!.stubHours != null
-                  ? `${num(record!.stubHours)} h on your pay stub`
-                  : `${g.days.filter((d) => d.status === 'worked').length} shift${g.days.filter((d) => d.status === 'worked').length === 1 ? '' : 's'} · ${num(g.workedHours)} h`}
-              </div>
-              <div className="small muted">
-                {fmtShort(period.start)} – {fmtShort(period.end)}
-                {edits.length ? ` · ${edits.length} day${edits.length === 1 ? '' : 's'} changed` : ' · your normal schedule'}. Change them in Shifts.
-              </div>
-            </div>
-            <ChevronRight size={18} className="muted" />
-          </button>
 
           <div className="card">
             <div className="card-head">
@@ -201,22 +174,6 @@ function PaycheckView({ data, idx, setIdx, openShifts }: { data: AppData; go: Go
             </div>
             <p className="tiny muted mt">Pick a rate when you edit a day. Split days can mix rates.</p>
           </div>
-
-          <div className="card">
-            <div className="card-head">
-              <div>
-                <div className="eyebrow">Pay Stubs</div>
-                <div className="small muted">
-                  {data.paystubs[0]
-                    ? `Last: ${data.paystubs[0].payDate ? fmtDay(data.paystubs[0].payDate) : 'no date'}${data.paystubs[0].net != null ? ` · ${usd(data.paystubs[0].net)} take-home` : ''}`
-                    : 'Pebbles learns your real taxes and deductions from them'}
-                </div>
-              </div>
-              <button className="btn small" onClick={() => setStubOpen(true)}>
-                <FileText /> Upload
-              </button>
-            </div>
-          </div>
         </div>
 
         <div className="card">
@@ -229,43 +186,52 @@ function PaycheckView({ data, idx, setIdx, openShifts }: { data: AppData; go: Go
             </p>
           )}
           {stubbed && stub ? (
-            <StubLines stub={stub} estimate={record!.estimatedNet} />
+            <StubLines stub={stub} estimate={record!.estimatedNet} open={mathOpen} setOpen={setMathOpen} />
           ) : (
             <>
               <Line label={`Base Pay`} detail={`${num(g.scheduledHours)} h × ${usd(settings.pay.baseRate)}`} value={usd(g.basePay)} strong />
-              {g.adjustments.map((a, i) => (
-                <Line key={i} label={a.label} detail={a.detail} value={signedUsd(a.amount)} tone={a.amount >= 0 ? 'good' : 'bad'} indent />
-              ))}
-              <div className="divider" />
+              {mathOpen && g.adjustments.map((a, i) => <Line key={i} label={a.label} detail={a.detail} value={signedUsd(a.amount)} tone={a.amount >= 0 ? 'good' : 'bad'} indent />)}
+              {mathOpen && <div className="divider" />}
               <Line label="Gross Pay" value={usd(g.gross)} strong />
-              {w.preTax.map((d) => (
-                <Line key={d.id} label={d.name} detail="before tax" value={signedUsd(-d.amount)} indent />
-              ))}
-              {w.taxes.map((t) => (
-                <Line key={t.key} label={t.label} detail={t.detail} value={signedUsd(-t.amount)} indent />
-              ))}
-              {w.postTax.map((d) => (
-                <Line key={d.id} label={d.name} detail="after tax" value={signedUsd(-d.amount)} indent />
-              ))}
-              {data.calibration !== 0 && <Line label="Matched to Your Real Paychecks" detail="learned from recent deposits" value={signedUsd(data.calibration)} indent />}
+              {mathOpen && (
+                <>
+                  {w.preTax.map((d) => (
+                    <Line key={d.id} label={d.name} detail="before tax" value={signedUsd(-d.amount)} indent />
+                  ))}
+                  {w.taxes.map((t) => (
+                    <Line key={t.key} label={t.label} detail={t.detail} value={signedUsd(-t.amount)} indent />
+                  ))}
+                  {w.postTax.map((d) => (
+                    <Line key={d.id} label={d.name} detail="after tax" value={signedUsd(-d.amount)} indent />
+                  ))}
+                  {data.calibration !== 0 && <Line label="Matched to Your Real Paychecks" detail="learned from recent deposits" value={signedUsd(data.calibration)} indent />}
+                </>
+              )}
+              <button className="link-btn small mt-s" onClick={() => setMathOpen(!mathOpen)} aria-expanded={mathOpen}>
+                {mathOpen ? 'Hide the Breakdown' : 'Show the Full Breakdown'}
+              </button>
               <div className="divider" />
               <Line label="Take-Home" value={usd(est.net)} strong big />
             </>
           )}
-          <div className="divider" />
-          <div className="row small muted" style={{ alignItems: 'flex-start' }}>
-            <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
-            <div>
-              {isCanada(data.settings.stateTax.state)
-                ? '2026 Canadian tax tables (built in): federal and provincial tax, CPP and EI the way the CRA’s payroll formulas work, on the basic TD1 claim.'
-                : `${est.rulesYearUsed} tax tables (${est.rulesStatus}) · version ${data.rulesFile.version}. Federal uses the IRS Pub 15-T method; Colorado uses DR 1098.`}
-              {w.warnings.map((x) => (
-                <div key={x} className="warn">
-                  {x}
+          {mathOpen && (
+            <>
+              <div className="divider" />
+              <div className="row small muted" style={{ alignItems: 'flex-start' }}>
+                <Info size={16} style={{ flexShrink: 0, marginTop: 2 }} />
+                <div>
+                  {isCanada(data.settings.stateTax.state)
+                    ? '2026 Canadian tax tables (built in): federal and provincial tax, CPP and EI the way the CRA’s payroll formulas work, on the basic TD1 claim.'
+                    : `${est.rulesYearUsed} tax tables (${est.rulesStatus}) · version ${data.rulesFile.version}. Federal uses the IRS Pub 15-T method; Colorado uses DR 1098.`}
                 </div>
-              ))}
+              </div>
+            </>
+          )}
+          {w.warnings.map((x) => (
+            <div key={x} className="small warn mt-s">
+              {x}
             </div>
-          </div>
+          ))}
         </div>
       </div>
 
@@ -564,7 +530,12 @@ function History({ data }: { data: AppData }) {
                   </div>
                 )}
                 <div className="divider" style={{ margin: '6px 0' }} />
-                {[{ k: 'Federal', v: tr.federal }, ...(tr.state ? [{ k: (PROVINCES[data.settings.stateTax.state.toUpperCase()] ?? (data.settings.stateTax.state === 'CO' ? 'Colorado' : data.settings.stateTax.state)), v: tr.state }] : [])].map(({ k, v }) => (
+                {[
+                  { k: 'Federal', v: tr.federal },
+                  ...(tr.state
+                    ? [{ k: PROVINCES[data.settings.stateTax.state.toUpperCase()] ?? (data.settings.stateTax.state === 'CO' ? 'Colorado' : data.settings.stateTax.state), v: tr.state }]
+                    : []),
+                ].map(({ k, v }) => (
                   <div key={k} style={{ padding: '3px 0' }}>
                     <div className="row between small">
                       <span className="strong">{k}</span>
@@ -588,26 +559,32 @@ function History({ data }: { data: AppData }) {
 }
 
 /** A past check's own pay stub, line by line: hours and pay, taxes and deductions, take-home, next to Pebbles' estimate. */
-function StubLines({ stub, estimate }: { stub: Paystub; estimate: number }) {
+function StubLines({ stub, estimate, open, setOpen }: { stub: Paystub; estimate: number; open: boolean; setOpen: (v: boolean) => void }) {
   const kindOrder = ['pretax', 'federal', 'social_security', 'medicare', 'state', 'famli', 'local', 'posttax', 'other'];
   const lines = stub.lines.filter((l) => l.current > 0.004).sort((a, b) => kindOrder.indexOf(a.kind) - kindOrder.indexOf(b.kind));
   const net = stub.net ?? 0;
   return (
     <>
       {stub.hours
-        .filter((h) => h.amount > 0)
+        .filter((h, i) => h.amount > 0 && (open || i === 0))
         .map((h, i) => (
           <Line key={`h${i}`} label={h.label} detail={h.hours ? `${num(h.hours)} h${h.rate ? ` × ${usd(h.rate)}` : ''}` : undefined} value={usd(h.amount)} indent />
         ))}
       <Line label="Gross Pay" value={usd(stub.gross ?? 0)} strong />
-      {lines.map((l, i) => (
-        <Line key={`l${i}`} label={l.label} detail={l.kind === 'pretax' ? 'before tax' : l.kind === 'posttax' ? 'after tax' : undefined} value={signedUsd(-l.current)} indent />
-      ))}
+      {open &&
+        lines.map((l, i) => <Line key={`l${i}`} label={l.label} detail={l.kind === 'pretax' ? 'before tax' : l.kind === 'posttax' ? 'after tax' : undefined} value={signedUsd(-l.current)} indent />)}
+      <button className="link-btn small mt-s" onClick={() => setOpen(!open)} aria-expanded={open}>
+        {open ? 'Hide the Breakdown' : 'Show the Full Breakdown'}
+      </button>
       <div className="divider" />
       <Line label="Take-Home" value={usd(net)} strong big />
-      <div className="divider" />
-      <Line label="Pebbles’ estimate for these hours" detail="with this stub’s deductions" value={usd(estimate)} />
-      {Math.abs(net - estimate) >= 1 && <Line label="Difference" value={signedUsd(net - estimate)} tone={net >= estimate ? 'good' : 'bad'} indent />}
+      {open && (
+        <>
+          <div className="divider" />
+          <Line label="Pebbles’ estimate for these hours" detail="with this stub’s deductions" value={usd(estimate)} />
+          {Math.abs(net - estimate) >= 1 && <Line label="Difference" value={signedUsd(net - estimate)} tone={net >= estimate ? 'good' : 'bad'} indent />}
+        </>
+      )}
     </>
   );
 }
