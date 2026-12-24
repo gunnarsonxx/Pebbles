@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { billsDueBetween, monthlyBillsTotal, roommateTransfer } from './budget';
+import { billsDueBetween, monthlyBillsTotal, roommateTransfer, setOnce } from './budget';
 import { billPaid, cashAmount, steadyBillsPlan } from './coverage';
 import { amountDue } from './billPrompt';
 import type { Bill, Transaction } from './types';
@@ -22,7 +22,7 @@ const tx = (date: string, amount: number, description: string): Transaction =>
   ({ id: date, accountId: 'b', date, description, merchant: '', amount, category: 'utilities', importId: null, excluded: false, note: '' }) as Transaction;
 const today = '2026-12-24';
 const paydays = Array.from({ length: 30 }, (_, k) => new Date(Date.UTC(2027, 0, 1) + k * 14 * 86_400_000).toISOString().slice(0, 10));
-const once = { due: '2026-12-28', amount: 263, set: today };
+const once = { due: '2026-12-28', amount: 263 };
 const rent = bill('Rent', 900, 1, { category: 'housing', toRoommate: true });
 const util = bill('Utilities', 130, 28);
 
@@ -41,11 +41,25 @@ describe('one unusual bill', () => {
     expect(odd.startBills.find((x) => x.name === 'Utilities')?.amount).toBe(263);
     expect(steadyBillsPlan({ ...args, bills: [rent, { ...util, amount: 263 }] }).base).toBeGreaterThan(plain.base);
   });
-  it('the roommate’s half of it comes off the next rent only', () => {
-    const list = [rent, { ...util, yourSharePct: 50, fromRent: true, oneOff: once }];
-    expect(cashAmount(rent, list, '2027-01-01')).toBe(768.5);
-    expect(cashAmount(rent, list, '2027-02-01')).toBe(835);
-    expect(roommateTransfer(list)?.send).toBe(835);
+  it('rent pays for the month before: July’s bills come off August 1st, never August’s', () => {
+    const july = { ...util, yourSharePct: 50, fromRent: true, oneOff: { due: '2027-07-28', amount: 263 } };
+    const list = [rent, july, bill('Internet', 100, 14, { yourSharePct: 50, fromRent: true })];
+    expect(cashAmount(rent, list, '2027-07-01')).toBe(785);
+    expect(cashAmount(rent, list, '2027-08-01')).toBe(718.5);
+    expect(cashAmount(rent, list, '2027-09-01')).toBe(785);
+    expect(roommateTransfer(list, '2027-08-01')?.month).toBe('2027-07');
+    // a January amount leaves January 1st's rent alone
+    const jan = [rent, { ...util, yourSharePct: 50, fromRent: true, oneOff: { due: '2027-01-28', amount: 263 } }];
+    expect(cashAmount(rent, jan, '2027-01-01')).toBe(835);
+    expect(cashAmount(rent, jan, '2027-02-01')).toBe(768.5);
+  });
+  it('entering January’s amount keeps December’s for January 1st’s rent', () => {
+    let b: Bill = { ...util, yourSharePct: 50, fromRent: true };
+    b = setOnce(setOnce(b, '2026-12-28', 263), '2027-01-28', 150);
+    expect(cashAmount(rent, [rent, b], '2027-01-01')).toBe(768.5);
+    expect(cashAmount(rent, [rent, b], '2027-02-01')).toBe(825);
+    expect(cashAmount(rent, [rent, { ...b, dueDay: 20 }], '2027-01-01')).toBe(768.5); // due day moved
+    expect(cashAmount(rent, [rent, setOnce(b, '2026-12-28', null)], '2027-01-01')).toBe(835);
   });
   it('is recognized when it’s paid, with or without the name', () => {
     const b = { ...util, oneOff: once };

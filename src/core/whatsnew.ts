@@ -14,6 +14,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     items: [
       'Bills that change, like utilities, now have a Usual Amount and an amount for just the next bill. An unusually high or low month counts once, and the rest of the year is planned at your usual amount.',
       'When Pebbles asks for this month’s amount, it only counts for that bill unless you turn on Make This the Usual Amount.',
+      'Rent you send a roommate pays for the month before, so July’s split bills come off August 1st’s rent. You can also enter last month’s amount if it was unusual.',
     ],
   },
   {

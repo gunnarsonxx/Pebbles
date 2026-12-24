@@ -506,7 +506,8 @@ export interface Bill {
   toRoommate?: boolean; // you pay this to your roommate (e.g. rent by Venmo)
   amountReminder?: import('./billPrompt').AmountReminder | null; // ask for the new amount each month (utilities)
   installments?: { first: ISODate; count: number } | null; // temporary (Pay in 4, a payment plan): this many payments from `first`, then it's done
-  oneOff?: { due: ISODate; amount: number; set: ISODate } | null; // one bill that isn't the usual amount: only that due date; `set` is the day you entered it
+  oneOff?: { due: ISODate; amount: number } | null; // one bill that isn't the usual amount: only that due date
+  pastOff?: { due: ISODate; amount: number }[]; // earlier ones (rent on the 1st still needs last month's amount)
   paidThrough?: ISODate | null; // you said it's already been taken out, for every due date up to this one
   notPaidFor?: ISODate | null; // you said this due date isn't paid, whatever payment Pebbles thought was it
 }

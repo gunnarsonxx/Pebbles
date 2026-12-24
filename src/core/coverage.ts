@@ -137,8 +137,8 @@ function billFit(t: Transaction, b: Bill, bills: Bill[], due?: ISODate): number 
   const amt = Math.abs(t.amount);
   // no due date given (another bill's charge?): its usual amount or its one-time amount, whichever is closer
   const usual = cashAmount(b, bills, due);
-  const once = !due && b.oneOff ? cashAmount(b, bills, b.oneOff.due) : usual;
-  const expected = Math.abs(amt - once) < Math.abs(amt - usual) ? once : usual;
+  const once = due ? [] : [...(b.pastOff ?? []), ...(b.oneOff ? [b.oneOff] : [])].map((x) => cashAmount(b, bills, x.due));
+  const expected = once.reduce((x, y) => (Math.abs(amt - y) < Math.abs(amt - x) ? y : x), usual);
   const off = expected > 0 ? Math.abs(amt - expected) / expected : 1;
   const pat = (b.matchPattern || b.name).toUpperCase();
   if (pat.length >= 3 && t.description.toUpperCase().includes(pat)) return off;

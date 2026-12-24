@@ -1,7 +1,7 @@
 // Bills whose amount changes every month (utilities): on a set day and time Pebbles asks for this
 // month's amount. "Not posted" snoozes it 24 hours; saving the amount is done until next month.
 import { addDays, diffDays, toISO } from './dates';
-import { billDueDates } from './budget';
+import { billDueDates, setOnce } from './budget';
 import { billPaid } from './coverage';
 import { matchesBill } from './analytics';
 import type { Bill, ISODate, Transaction } from './types';
@@ -66,8 +66,7 @@ export function amountDue(b: Bill, txns: Transaction[], bills: Bill[], today: IS
 
 /** This month's amount: for one due date only, or (every = true) the usual amount from now on. */
 export const saveAmount = (b: Bill, amount: number, now: Date, due: ISODate | null, every = false): Bill => ({
-  ...b,
-  ...(every || !due ? { amount, oneOff: null } : { oneOff: { due, amount, set: toISO(now) } }),
+  ...(every || !due ? { ...(due ? setOnce(b, due, null) : b), amount } : setOnce(b, due, amount)),
   amountReminder: { ...b.amountReminder!, doneMonth: ym(now), snoozeUntil: null },
 });
 

@@ -1,5 +1,5 @@
 // The paycheck plan: how each check splits into bills, essentials, savings and you.
-import { addDays, diffDays, makeDate, parts } from './dates';
+import { addDays, addMonths, diffDays, makeDate, parts } from './dates';
 import { averageCategory, recentFullMonths } from './analytics';
 import { foodPlanMonthly, gasMonthly, inflationSinceReference, currentGasPrice, FOOD_PLAN_LABEL, FALLBACK_GAS_PRICE, FALLBACK_GAS_PRICE_CA } from './food';
 import { isCanada, units } from './canada';
@@ -9,8 +9,22 @@ import type { Bill, Contribution, Goal, ISODate, MarketData, Settings, Transacti
 
 // ---------------- bills ----------------
 
+// one-time amounts, matched by month (or by exact date for weekly bills), so moving the due day doesn't lose them
+const sameBill = (b: Bill, x: ISODate, y: ISODate) => x === y || (b.frequency !== 'weekly' && b.frequency !== 'biweekly' && x.slice(0, 7) === y.slice(0, 7));
+const onceList = (b: Bill) => [...(b.pastOff ?? []), ...(b.oneOff ? [b.oneOff] : [])];
+
+/** The amount you entered for just this due date, or null when it's the usual amount. */
+export const onceAmount = (b: Bill, due: ISODate): number | null => onceList(b).find((x) => sameBill(b, x.due, due))?.amount ?? null;
+
+/** Enter (or, with null, clear) the amount for just one due date. */
+export function setOnce(b: Bill, due: ISODate, amount: number | null): Bill {
+  const rest = onceList(b).filter((x) => !sameBill(b, x.due, due));
+  const all = (amount != null && amount > 0 ? [...rest, { due, amount }] : rest).sort((x, y) => x.due.localeCompare(y.due));
+  return { ...b, oneOff: all[all.length - 1] ?? null, pastOff: all.slice(0, -1).slice(-6) };
+}
+
 /** The full bill on one due date: the usual amount, unless you entered a different one for just that date. */
-export const amountOn = (b: Bill, due?: ISODate) => (due && b.oneOff?.due === due ? b.oneOff.amount : b.amount);
+export const amountOn = (b: Bill, due?: ISODate) => (due ? (onceAmount(b, due) ?? b.amount) : b.amount);
 
 /** Your part of a bill (all of it unless it's split with a roommate). With a due date, that date's amount. */
 export function yourAmount(b: Bill, due?: ISODate): number {
@@ -44,23 +58,24 @@ export function monthlyEquivalent(b: Bill): number {
 /**
  * Paying rent to a roommate who owes you part of bills in your name: what to send them.
  * Rent (and anything else you pay them) minus their share of the split bills you cover.
- * With a rent due date, a split bill's one-time amount counts on the first rent after you entered it, and only there.
+ * With a rent due date, it's that rent: rent pays for the month before it, so it's the split bills due in that month
+ * (August 1st's rent is for July, less their share of July's bills). Without one, it's the usual month.
  */
-export function roommateTransfer(bills: Bill[], due?: ISODate): { send: number; rent: number; credits: { name: string; amount: number }[] } | null {
+export function roommateTransfer(bills: Bill[], due?: ISODate): { send: number; rent: number; month: string | null; credits: { name: string; amount: number }[] } | null {
   const active = bills.filter((b) => b.active);
   const to = active.filter((b) => b.toRoommate);
   if (!to.length) return null;
   const rent = round2(to.reduce((s, b) => s + perMonth(b, amountOn(b, due)), 0));
-  const oneOffOf = (b: Bill) => {
-    const o = b.oneOff;
-    if (!o || !due || due < o.set) return undefined;
-    return to.some((r) => billDueDates(r, o.set, due).length > 0) ? undefined : o.due;
-  };
+  const month = due && to.every((b) => b.frequency === 'monthly') ? addMonths(due.slice(0, 7), -1) : null;
+  const theirs = (b: Bill, d?: ISODate) => amountOn(b, d) - yourAmount(b, d);
   const credits = active
     .filter((b) => b.fromRent && b.yourSharePct != null && b.yourSharePct < 100)
-    .map((b) => ({ name: b.name, amount: round2(perMonth(b, amountOn(b, oneOffOf(b)) - yourAmount(b, oneOffOf(b)))) }))
+    .map((b) => ({
+      name: b.name,
+      amount: round2(month ? billDueDates(b, `${month}-01`, `${addMonths(month, 1)}-01`).reduce((s, d) => s + theirs(b, d), 0) : perMonth(b, theirs(b))),
+    }))
     .filter((c) => c.amount > 0);
-  return { send: round2(rent - credits.reduce((s, c) => s + c.amount, 0)), rent, credits };
+  return { send: round2(rent - credits.reduce((s, c) => s + c.amount, 0)), rent, month, credits };
 }
 
 /** All due dates for a bill in [from, to). */

@@ -3,7 +3,7 @@ import { COMMUNITY } from '../../core/edition';
 import { CalendarPlus, ChevronLeft, ChevronRight, Plus, Search, Users, X } from 'lucide-react';
 import type { AppData, LookAheadCheck, LookAheadPlan } from '../../data/useData';
 import { CategoryIcon, Field, NumberInput, Segmented, Sheet, TextInput, ToggleRow, useToast } from '../components';
-import { amountOn, billDueDates, billsDueBetween, installmentsLeft, monthlyBillsTotal, monthlyEquivalent, roommateTransfer, yourAmount } from '../../core/budget';
+import { amountOn, billDueDates, billsDueBetween, installmentsLeft, monthlyBillsTotal, monthlyEquivalent, onceAmount, roommateTransfer, setOnce, yourAmount } from '../../core/budget';
 import { detectRecurring, type RecurringCandidate } from '../../core/analytics';
 import { payLaterPurchases } from '../../core/paypal';
 import { CATEGORIES, categoryOf } from '../../core/categories';
@@ -175,7 +175,7 @@ export function BillsView({ data }: { data: AppData }) {
           <div className="big-number">{usd(rm.send)}</div>
           <div className="small ink2">
             {usd(rm.rent)} rent
-            {rm.credits.map((c) => ` − ${usd(c.amount)} their part of ${c.name}`).join('')}
+            {rm.credits.map((c) => ` − ${usd(c.amount)} their part of ${rm.month ? `${monthName(rm.month)} ` : ''}${c.name}`).join('')}
           </div>
           <p className="tiny muted mt" style={{ marginBottom: 0 }}>
             Your budget counts full rent plus only your share of the split bills, which is what you really pay.
@@ -248,9 +248,9 @@ export function BillsView({ data }: { data: AppData }) {
                         {b.yourSharePct != null && b.yourSharePct < 100 ? ` · your share ${b.yourSharePct}%` : ''}
                         {b.toRoommate ? ' · paid to roommate' : ''}
                       </div>
-                      {b.oneOff && b.oneOff.due >= t && (
+                      {next && onceAmount(b, next) != null && (
                         <div className="tiny warn">
-                          {usd(b.oneOff.amount)} on {fmtShort(b.oneOff.due)} only
+                          {usd(amountOn(b, next))} on {fmtShort(next)} only
                         </div>
                       )}
                       {soon && <div className={`tiny ${paid ? 'good' : 'muted'}`}>{paid ? `✓ Paid for ${fmtShort(soon)}` : `Next due ${fmtShort(soon)}`}</div>}
@@ -373,7 +373,8 @@ export function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
   // one bill that's higher or lower than usual (utilities): its own amount, for the next due date only
   const varies = !b.installments && (!!b.amountReminder || !!b.oneOff || looksVariable(b));
   const nextDue = useMemo(() => (varies ? amountDue(b, store.list('transactions'), store.list('bills'), todayISO()) : null), [varies, b.dueDay, b.dueMonth, b.frequency, b.anchorDate]);
-  const upcoming = b.oneOff && b.oneOff.due >= todayISO() ? b.oneOff : null;
+  // split off rent: last month's bill still matters, because rent on the 1st pays for the month before
+  const dues = varies && nextDue ? [...(split && b.fromRent ? billDueDates(b, addDays(nextDue, -45), nextDue).slice(-1) : []), nextDue] : [];
   return (
     <Sheet
       title={isNew ? 'New Bill' : 'Edit Bill'}
@@ -397,10 +398,7 @@ export function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
             onClick={async () => {
               // a new utility bill: ask for its amount each month from next month on (you just entered this one)
               const auto = b.amountReminder === undefined && looksVariable(b) ? { amountReminder: { day: 9, time: '10:00', doneMonth: ym(new Date()) } } : {};
-              // the due day changed: the one-time amount moves with it
-              const dues = b.oneOff ? billDueDates(b, b.oneOff.due, addDays(b.oneOff.due, 1)) : [];
-              const oneOff = upcoming && !dues.length && nextDue ? { ...upcoming, due: nextDue } : b.oneOff;
-              await saveBill({ ...b, ...auto, oneOff, name: b.name.trim() });
+              await saveBill({ ...b, ...auto, name: b.name.trim() });
               onClose();
             }}
           >
@@ -471,17 +469,15 @@ export function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
             <Field label={varies ? 'Usual Amount' : 'Amount'} hint={split ? 'The full bill' : undefined}>
               <NumberInput value={b.amount} onChange={(v) => setB({ ...b, amount: v ?? 0 })} prefix="$" />
             </Field>
-            {varies && nextDue && (
-              <Field label={`Just the ${fmtShort(upcoming?.due ?? nextDue)} Bill`} hint="Only if it’s different this time">
-                <NumberInput
-                  value={upcoming?.amount ?? null}
-                  onChange={(v) => setB({ ...b, oneOff: v ? { due: upcoming?.due ?? nextDue, amount: v, set: upcoming?.set ?? todayISO() } : null })}
-                  prefix="$"
-                  placeholder={b.amount ? b.amount.toFixed(2) : ''}
-                  allowEmpty
-                />
+            {dues.map((d) => (
+              <Field
+                key={d}
+                label={`Just the ${fmtShort(d)} Bill`}
+                hint={split && b.fromRent ? `If it’s different. Their share comes off ${monthName(addMonths(d.slice(0, 7), 1))} rent` : 'Only if it’s different this time'}
+              >
+                <NumberInput value={onceAmount(b, d)} onChange={(v) => setB(setOnce(b, d, v))} prefix="$" placeholder={b.amount ? b.amount.toFixed(2) : ''} allowEmpty />
               </Field>
-            )}
+            ))}
             <Field label="How Often">
               <select className="input" value={b.frequency} onChange={(e) => setB({ ...b, frequency: e.target.value as BillFrequency })}>
                 <option value="monthly">Every Month</option>
@@ -554,7 +550,7 @@ export function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
             {b.toRoommate
               ? 'This bill is the rent you send your roommate (by Venmo, say). Split bills you take out of rent are subtracted from it on the Bills page.'
               : split
-                ? 'You pay the whole bill and your roommate covers their share, taken off what you send them for rent.'
+                ? 'You pay the whole bill and your roommate covers their share, taken off the next month’s rent (July’s bill comes off August 1st).'
                 : 'You pay all of it.'}
           </p>
           {b.toRoommate && !/rent/i.test(b.name) && b.category !== 'housing' && (
@@ -747,6 +743,8 @@ function MonthAhead({ data, month, checks }: { data: AppData; month: string; che
   );
 }
 
+const monthName = (ym: string) => fmtMonth(ym).split(' ')[0];
+
 /** Under rent you send a roommate: the full rent, minus their share of the bills you pay in full. */
 function RentMath({ bill, bills, due }: { bill: Bill; bills: Bill[]; due?: ISODate }) {
   if (!bill.toRoommate) return null;
@@ -754,7 +752,7 @@ function RentMath({ bill, bills, due }: { bill: Bill; bills: Bill[]; due?: ISODa
   if (!rm || !rm.credits.length) return null;
   return (
     <div className="tiny muted">
-      {usd(amountOn(bill, due))} rent {rm.credits.map((c) => `− ${usd(c.amount)} their part of ${c.name}`).join(' ')}
+      {usd(amountOn(bill, due))} rent {rm.credits.map((c) => `− ${usd(c.amount)} their part of ${rm.month ? `${monthName(rm.month)} ` : ''}${c.name}`).join(' ')}
     </div>
   );
 }
