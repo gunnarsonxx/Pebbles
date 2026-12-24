@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Field, NumberInput, Segmented, Sheet, ToggleRow, GemIcon, TextInput } from '../components';
-import { allRates, hoursForTimes, newWorkDay, preMidnightShare, resolveDay, shiftHours, shiftSplit, splitTimes } from '../../core/pay';
+import { allRates, hoursForTimes, newWorkDay, preMidnightShare, resolveDay, shiftHours, shiftSplit, splitTimes, holidayHoursInShift } from '../../core/pay';
 import { holidayOn } from '../../core/holidays';
 import { addDays } from '../../core/dates';
 import { fmtDay, dayOfWeek } from '../../core/dates';
@@ -44,9 +44,21 @@ export function DayEditor({ date, data, onClose }: { date: string; data: AppData
   const share = own ? (preview.workedHours > 0 ? Math.min(preview.workedHours, own.pre) / preview.workedHours : 1) : preMidnightShare(preview.workedHours, pay);
   const holToday = holidayOn(date, pay.holidays);
   const holNext = overnight ? holidayOn(addDays(date, 1), pay.holidays) : null;
-  const autoHoliday = pay.holidays.rule === 'shiftStart' ? holToday : holToday || holNext;
+  // each holiday's own times: the hours of this shift inside them
+  const knownTimes = day.start && day.end ? { start: day.start, end: day.end } : pay.shiftStart && pay.shiftEnd ? { start: pay.shiftStart, end: pay.shiftEnd } : null;
+  const inHol = pay.holidays.rule === 'hours' && knownTimes ? holidayHoursInShift(date, knownTimes.start, knownTimes.end, preview.workedHours, pay) : null;
+  const autoHoliday = inHol ? (inHol.names.length ? { name: inHol.names.join(' & ') } : null) : pay.holidays.rule === 'shiftStart' ? holToday : holToday || holNext;
   // holiday pay for the hours of this shift that fall on a paid holiday
-  const holShare = preview.workedHours <= 0 ? 0 : pay.holidays.rule === 'shiftStart' ? (holToday ? 1 : 0) : (holToday ? share : 0) + (holNext ? 1 - share : 0);
+  const holShare =
+    preview.workedHours <= 0
+      ? 0
+      : inHol
+        ? (inHol.pre + inHol.post) / preview.workedHours
+        : pay.holidays.rule === 'shiftStart'
+          ? holToday
+            ? 1
+            : 0
+          : (holToday ? share : 0) + (holNext ? 1 - share : 0);
   const autoPremium = Math.round(preview.straightPay * holShare * Math.max(0, pay.holidayMultiplier - 1) * 100) / 100;
   const dayPay = preview.straightPay + preview.leavePay + preview.holidayPremium + autoPremium;
 
@@ -87,11 +99,21 @@ export function DayEditor({ date, data, onClose }: { date: string; data: AppData
     >
       <div className="col gap-l">
         {!scheduled && <div className="badge">Not a usual workday: hours here are extra</div>}
-        <Segmented value={day.status} options={STATUS} onChange={(v) => setDay({ ...newWorkDay(date, v, pay), note: day.note, segments: v === 'worked' ? day.segments.length ? day.segments : newWorkDay(date, 'worked', pay).segments : [] })} />
+        <Segmented
+          value={day.status}
+          options={STATUS}
+          onChange={(v) => setDay({ ...newWorkDay(date, v, pay), note: day.note, segments: v === 'worked' ? (day.segments.length ? day.segments : newWorkDay(date, 'worked', pay).segments) : [] })}
+        />
 
         {autoHoliday && (
           <div className="badge good" style={{ whiteSpace: 'normal' }}>
-            {autoHoliday.name}: {pay.holidays.rule === 'shiftStart' ? 'this whole shift pays' : `hours worked on ${fmtDay(holToday ? date : addDays(date, 1))} pay`} {pay.holidayMultiplier}×
+            {autoHoliday.name}:{' '}
+            {inHol
+              ? `${Math.round((inHol.pre + inHol.post) * 100) / 100} h of this shift fall in holiday hours and pay`
+              : pay.holidays.rule === 'shiftStart'
+                ? 'this whole shift pays'
+                : `hours worked on ${fmtDay(holToday ? date : addDays(date, 1))} pay`}{' '}
+            {pay.holidayMultiplier}×
           </div>
         )}
 
@@ -157,7 +179,11 @@ export function DayEditor({ date, data, onClose }: { date: string; data: AppData
           </div>
         )}
 
-        {day.status === 'holiday' && <p className="small ink2" style={{ margin: 0 }}>A paid day off for a holiday, at your base rate. If you worked it, choose Worked instead: holiday pay is added on top.</p>}
+        {day.status === 'holiday' && (
+          <p className="small ink2" style={{ margin: 0 }}>
+            A paid day off for a holiday, at your base rate. If you worked it, choose Worked instead: holiday pay is added on top.
+          </p>
+        )}
         {(day.status === 'pto' || day.status === 'sick' || day.status === 'holiday') && (
           <Field label="Paid Hours" hint="Paid at your base rate">
             <NumberInput value={day.paidHours} onChange={(v) => setDay({ ...day, paidHours: Math.max(0, v ?? 0) })} suffix="h" />

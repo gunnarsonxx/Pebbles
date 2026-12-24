@@ -199,6 +199,54 @@ function minutes(t: string): number {
   return (h || 0) * 60 + (m || 0);
 }
 
+/** When a holiday's pay starts and ends: its own times, or the whole date (midnight to midnight). */
+export function holidayWindow(id: string, pay: Pick<PaySettings, 'holidays'>): { start: string; end: string; nextDay: boolean } {
+  return pay.holidays.windows?.[id] ?? { start: '00:00', end: '00:00', nextDay: true };
+}
+
+/**
+ * The paid hours of a shift (from `start` to `end`, starting on `date`) that fall inside paid-holiday hours, split
+ * into before midnight (on `date`) and after (the next day). Holidays next to each other (Christmas Eve from 3 PM,
+ * then Christmas until 7 AM the day after) count as one stretch, never twice. An unpaid break comes off evenly.
+ */
+export function holidayHoursInShift(date: ISODate, start: string, end: string, paidHours: number, pay: Pick<PaySettings, 'holidays'>): { pre: number; post: number; names: string[] } {
+  const none = { pre: 0, post: 0, names: [] as string[] };
+  if (!pay.holidays.ids?.length || paidHours <= 0) return none;
+  const s = minutes(start);
+  let e = minutes(end);
+  if (e <= s) e += 1440;
+  const wins: { a: number; b: number; name: string }[] = [];
+  for (let k = -1; k <= 2; k++) {
+    const h = holidayOn(addDays(date, k), pay.holidays);
+    if (!h) continue;
+    const w = holidayWindow(h.id, pay);
+    const a = k * 1440 + minutes(w.start);
+    const b = (k + (w.nextDay ? 1 : 0)) * 1440 + minutes(w.end);
+    if (b > a) wins.push({ a, b, name: h.name });
+  }
+  wins.sort((x, y) => x.a - y.a);
+  // merge overlapping windows, then overlap with the shift
+  const merged: { a: number; b: number }[] = [];
+  for (const w of wins) {
+    const last = merged[merged.length - 1];
+    if (last && w.a <= last.b) last.b = Math.max(last.b, w.b);
+    else merged.push({ a: w.a, b: w.b });
+  }
+  let pre = 0;
+  let post = 0;
+  for (const m of merged) {
+    const a = Math.max(m.a, s);
+    const b = Math.min(m.b, e);
+    if (b <= a) continue;
+    pre += Math.max(0, Math.min(b, 1440) - a);
+    post += Math.max(0, b - Math.max(a, 1440));
+  }
+  if (pre + post <= 0) return none;
+  const scale = paidHours / ((e - s) / 60);
+  const names = [...new Set(wins.filter((w) => w.a < e && w.b > s).map((w) => w.name))];
+  return { pre: round2((pre / 60) * scale), post: round2((post / 60) * scale), names };
+}
+
 /** Paid hours before and after midnight for a shift from `start` to `end` (break taken off one side). */
 export function splitTimes(start: string, end: string, pay: Pick<PaySettings, 'breakMinutes' | 'breakAfterMidnight'>): { overnight: boolean; pre: number; post: number } {
   const s = minutes(start);
@@ -266,8 +314,23 @@ export function computeGross(period: Period, pay: PaySettings, rateList: PayRate
   // paid holidays: Pebbles adds the premium itself, so a manual "worked a holiday" doesn't double it
   const hol = (d: ISODate) => (pay.holidays?.ids?.length ? holidayOn(d, pay.holidays) : null);
   const holidayMult = Math.max(0, pay.holidayMultiplier - 1);
+  // a shift's own times, else the usual shift's (day shifts without times: null)
+  const timesOf = (x: ResolvedDay) => x.times ?? (pay.shiftStart && pay.shiftEnd ? { start: pay.shiftStart, end: pay.shiftEnd } : null);
+  const inHolidayHours = (x: ResolvedDay) => {
+    const t = timesOf(x);
+    if (!t) return hol(x.date) ? { pre: x.workedHours, post: 0, names: [hol(x.date)!.name] } : { pre: 0, post: 0, names: [] as string[] };
+    return holidayHoursInShift(x.date, t.start, t.end, x.workedHours, pay);
+  };
   for (const x of allShifts) {
-    const touches = pay.holidays?.rule === 'shiftStart' ? hol(x.date) : hol(x.date) || (fracOf(x) < 1 ? hol(addDays(x.date, 1)) : null);
+    const touches =
+      pay.holidays?.rule === 'hours'
+        ? (() => {
+            const r = inHolidayHours(x);
+            return r.pre + r.post > 0;
+          })()
+        : pay.holidays?.rule === 'shiftStart'
+          ? hol(x.date)
+          : hol(x.date) || (fracOf(x) < 1 ? hol(addDays(x.date, 1)) : null);
     if (touches && x.holidayPremium) x.holidayPremium = 0;
   }
   for (const x of allShifts) {
@@ -350,7 +413,20 @@ export function computeGross(period: Period, pay: PaySettings, rateList: PayRate
 
   // Holiday pay: worked hours on a paid holiday earn the holiday multiplier
   if (holidayMult > 0 && pay.holidays?.ids?.length) {
-    if (pay.holidays.rule === 'shiftStart') {
+    if (pay.holidays.rule === 'hours') {
+      for (const x of allShifts) {
+        if (x.workedHours <= 0) continue;
+        const r = inHolidayHours(x);
+        const hrs = round2((inPeriod(x.date) ? r.pre : 0) + (inPeriod(addDays(x.date, 1)) ? r.post : 0));
+        if (hrs <= 0) continue;
+        const rate = x.straightPay / x.workedHours;
+        const amount = round2(hrs * rate * holidayMult);
+        const t = timesOf(x);
+        const when = t ? `${fmtDay(x.date)} ${fmtTime(t.start)}–${fmtTime(t.end)}` : fmtDay(x.date);
+        if (amount > 0)
+          adjustments.push({ date: x.date, label: `Holiday Pay · ${r.names.join(' & ')}`, detail: `${when} · ${hrs} h in holiday hours × ${pay.holidayMultiplier}`, amount, kind: 'holiday' });
+      }
+    } else if (pay.holidays.rule === 'shiftStart') {
       for (const x of allShifts) {
         const h = hol(x.date);
         if (!h || x.workedHours <= 0) continue;

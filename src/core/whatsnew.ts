@@ -8,6 +8,14 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: 10,
+    date: '2026-12-24',
+    title: 'Holiday pay that starts when your job says',
+    items: [
+      'Settings → Pay → Holiday Pay → Which Hours Count → Set Times: give each paid holiday its own start and end (say Christmas Eve from 3 PM, Christmas until 7 AM the next day). Hours you work inside those times pay the holiday rate, whichever shift they’re part of.',
+    ],
+  },
+  {
     id: 9,
     date: '2026-12-22',
     title: 'Bills paid early, and gentler top-ups',

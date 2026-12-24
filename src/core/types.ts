@@ -63,7 +63,9 @@ export interface PaySettings {
   holidays: {
     ids: string[]; // which holidays your employer pays (see core/holidays.ts)
     observed: boolean; // weekend holidays move to Friday/Monday
-    rule: 'calendar' | 'shiftStart'; // hours worked on the holiday's date, or whole shifts that start on it
+    rule: 'calendar' | 'shiftStart' | 'hours'; // hours on the holiday's date, whole shifts that start on it, or each holiday's own times
+    // 'hours': when each holiday's pay starts and ends (e.g. Christmas Eve from 3 PM; Christmas until 7 AM the next day)
+    windows?: Record<string, { start: string; end: string; nextDay: boolean }>;
     confirmed: boolean; // you said which holidays your job pays (until then, no automatic holiday pay)
   };
   dailyPay?: { enabled: boolean; fee: number }; // your job offers DailyPay (pay before payday), and its fee per instant transfer

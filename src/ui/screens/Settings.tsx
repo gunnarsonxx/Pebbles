@@ -238,6 +238,32 @@ function PaySection({ s, set }: { s: Settings; set: (f: (s: Settings) => Setting
   );
 }
 
+/** When one holiday's pay starts and ends. */
+function HolidayTimes({ id, h, up }: { id: string; h: Settings['pay']['holidays']; up: (patch: Partial<Settings['pay']['holidays']>) => void }) {
+  const w = h.windows?.[id] ?? { start: '00:00', end: '00:00', nextDay: true };
+  const set = (patch: Partial<typeof w>) => up({ windows: { ...(h.windows ?? {}), [id]: { ...w, ...patch } } });
+  return (
+    <div
+      className="row wrap tiny"
+      style={{ gap: 6, marginTop: 6 }}
+      onClick={(e) => {
+        // clicks on the words, not the fields, shouldn't untick the holiday
+        const tag = (e.target as HTMLElement).tagName;
+        if (tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'OPTION') e.preventDefault();
+      }}
+    >
+      <span className="muted">From</span>
+      <input className="input" type="time" style={{ width: 120, padding: '4px 8px' }} value={w.start} aria-label="Holiday pay starts" onChange={(e) => set({ start: e.target.value || '00:00' })} />
+      <span className="muted">until</span>
+      <input className="input" type="time" style={{ width: 120, padding: '4px 8px' }} value={w.end} aria-label="Holiday pay ends" onChange={(e) => set({ end: e.target.value || '00:00' })} />
+      <select className="input" style={{ width: 'auto', padding: '4px 8px' }} value={w.nextDay ? 'next' : 'same'} aria-label="Ends on" onChange={(e) => set({ nextDay: e.target.value === 'next' })}>
+        <option value="same">the same day</option>
+        <option value="next">the next day</option>
+      </select>
+    </div>
+  );
+}
+
 export function HolidaySettings({ p, set, region = '' }: { p: Settings['pay']; set: (f: (s: Settings) => Settings) => void; region?: string }) {
   const h = p.holidays;
   const up = (patch: Partial<Settings['pay']['holidays']>) => set((x) => ({ ...x, pay: { ...x.pay, holidays: { ...x.pay.holidays, ...patch, confirmed: true } } }));
@@ -259,12 +285,18 @@ export function HolidaySettings({ p, set, region = '' }: { p: Settings['pay']; s
         <Segmented
           value={h.rule}
           options={[
-            { value: 'calendar', label: 'Hours on the Date' },
-            { value: 'shiftStart', label: 'Shifts Starting That Day' },
+            { value: 'calendar', label: 'On the Date' },
+            { value: 'shiftStart', label: 'Whole Shift' },
+            { value: 'hours', label: 'Set Times' },
           ]}
           onChange={(v) => up({ rule: v })}
         />
       </Field>
+      {h.rule === 'hours' && (
+        <p className="small muted" style={{ margin: '-8px 0 0' }}>
+          Set when each holiday’s pay starts and ends below. Hours you work inside those times pay {p.holidayMultiplier}×, whatever shift they’re part of.
+        </p>
+      )}
       <ToggleRow title="Move Weekend Holidays to Friday or Monday" hint="How offices observe them. Most 24/7 jobs pay on the real date." on={h.observed} onChange={(v) => up({ observed: v })} />
       <Field label={`Paid holidays in ${year}`}>
         <div className="list">
@@ -279,6 +311,7 @@ export function HolidaySettings({ p, set, region = '' }: { p: Settings['pay']; s
                     {fmtDay(date)}
                     {def.federal ? '' : ' · not a federal holiday'}
                   </div>
+                  {on && h.rule === 'hours' && <HolidayTimes id={def.id} h={h} up={up} />}
                 </div>
               </label>
             );
