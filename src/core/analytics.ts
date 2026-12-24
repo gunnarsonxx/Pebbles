@@ -95,6 +95,15 @@ export interface RecurringCandidate {
 export const BILL_NAMES =
   /NETFLIX|SPOTIFY|HULU|DISNEY|CRUNCHYROLL|APPLE\.COM|APPLE ?ONE|ICLOUD|GOOGLE ?(ONE|STORAGE|PLAY)|YOUTUBE|AMAZON ?PRIME|PRIME ?VIDEO|AUDIBLE|KINDLE|HBO|\bMAX\b|PARAMOUNT|PEACOCK|SIRIUS|PANDORA|XBOX|PLAYSTATION|PSN|NINTENDO|STEAM ?(SUB|PLUS)|TWITCH|PATREON|ONLYFANS|OPENAI|CHATGPT|CLAUDE|ANTHROPIC|ADOBE|MICROSOFT|OFFICE ?365|DROPBOX|NORDVPN|EXPRESSVPN|PLANET ?FITNESS|24 ?HOUR ?FITNESS|LA ?FITNESS|CRUNCH|GOLDS? ?GYM|ANYTIME ?FITNESS|GEICO|PROGRESSIVE|STATE ?FARM|ALLSTATE|USAA|LIBERTY ?MUTUAL|LEMONADE|VERIZON|T-?MOBILE|AT ?& ?T|MINT ?MOBILE|VISIBLE|CRICKET|METRO ?BY|XCEL|COLORADO SPRINGS UTIL|CSU ?(UTIL|PAY)|BLACK ?HILLS|COMCAST|XFINITY|CENTURYLINK|QUANTUM ?FIBER|SPECTRUM|STARLINK|DUOLINGO|CALM|HEADSPACE|NOOM|DOORDASH ?DASHPASS|DASHPASS|UBER ?ONE|INSTACART ?\+|WALMART ?\+|WMT ?PLUS|COSTCO ?MEMBER|SAMS ?CLUB ?MEMBER/i;
 
+/** A payment of a bill you already have: its name at about its amount (two Lemonade policies stay two), or rent sent by Venmo. */
+function paysKnownBill(t: Transaction, b: Bill): boolean {
+  if (!b.active) return false;
+  const paid = -t.amount;
+  if (b.toRoommate && PAY_APPS.test(t.description)) return paid >= b.amount * 0.5 && paid <= b.amount * 1.05; // less when their part of split bills came off
+  const pat = (b.matchPattern || b.name).toUpperCase();
+  return pat.length >= 3 && t.description.toUpperCase().includes(pat) && Math.abs(paid - b.amount) <= Math.max(2, b.amount * 0.25);
+}
+
 /**
  * Bills hiding in your statements. The normal scan wants a steady amount on a steady schedule;
  * `thorough` also catches bills whose amount moves (utilities), slightly irregular dates, monthly
@@ -110,6 +119,7 @@ export function detectRecurring(txns: Transaction[], bills: Bill[] = [], asOf?: 
     if (g === 'essentials' && t.category !== 'health' && t.category !== 'transport' && !BILL_NAMES.test(t.description)) continue; // groceries/gas vary by trip
     if (t.category === 'dining' || t.category === 'delivery' || t.category === 'shopping' || t.category === 'cash') continue;
     if (t.category === 'p2p' && (!thorough || -t.amount < 100)) continue; // a big monthly Venmo can be rent
+    if (bills.some((b) => paysKnownBill(t, b))) continue;
     const k = merchantKey(t.description);
     if (!k) continue;
     (groups.get(k) ?? groups.set(k, []).get(k)!).push(t);

@@ -346,7 +346,12 @@ export function generateInsights(i: InsightInput): Insight[] {
     const lastTx = inMonth(last);
 
     // where the most money went
-    const top = topMerchants(txns, last, 1)[0];
+    // rent or money sent to people isn't a spot you shop at
+    const top = topMerchants(
+      txns.filter((t) => personal(t) && t.category !== 'p2p'),
+      last,
+      1,
+    )[0];
     if (top && top.total >= 60) {
       out.push({
         id: 'top-merchant',

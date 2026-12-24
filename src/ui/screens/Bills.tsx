@@ -646,7 +646,7 @@ function SendDay({ b, setB, steadyIf }: { b: Bill; setB: (b: Bill) => void; stea
           {options.map((o) => (
             <option key={o.k} value={o.k}>
               {o.k === 0 ? 'The day it’s due' : `${o.k} day${o.k === 1 ? '' : 's'} later`}
-              {o.topUp ? ` · top-up ${o.topUp}` : ''}
+              {o.topUp ? ` · ${o.topUp === 'none' ? 'no top-up' : `+${o.topUp.replace(/ checks?$/, '')}`}` : ''}
             </option>
           ))}
         </select>

@@ -440,6 +440,10 @@ a {
   position: relative;
 }
 
+button.card {
+  border: 0;
+}
+
 .card.flat {
   box-shadow: none;
   border: 1px solid var(--line);
@@ -2303,4 +2307,8 @@ svg.spin {
 }
 .scrub {
   margin-top: 8px;
+}
+
+code {
+  overflow-wrap: anywhere;
 }

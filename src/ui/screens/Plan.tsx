@@ -6,6 +6,7 @@ import { SplitBar } from '../charts';
 import { CategoryIcon, GemIcon } from '../components';
 import { CoverageCard, PastPlanCard } from '../AutopilotCards';
 import { useState } from 'react';
+import { isPartnerBill } from '../../core/household';
 import { RoommateCard } from '../RoommateCard';
 import { HouseholdCard } from '../HouseholdCard';
 import { WhyLine } from '../WhyLine';
@@ -22,7 +23,10 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
   const [back, setBack] = useState(0); // looking at an earlier paycheck's plan
   const [ahead, setAhead] = useState(false); // the next paycheck's stretch, opened
   const { plan, essentials, upcoming } = data;
-  const recurring = detectRecurring(data.txns, data.bills, data.today).slice(0, 6);
+  const recurring = detectRecurring(data.txns, data.bills, data.today, { thorough: true, dismissed: new Set([...data.dismissed].filter((d) => d.startsWith('bill:')).map((d) => d.slice(5))) }).slice(
+    0,
+    15,
+  );
   const monthly = monthlyBillsTotal(data.planBills);
   const override = data.paychecks.get(upcoming.period.start)?.savingsOverride ?? null;
 
@@ -182,6 +186,7 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
             <div className="tiny muted">
               {plan.billsDue.length
                 ? `This check covers ${plan.billsDue
+                    .filter((x) => !isPartnerBill(x.bill))
                     .slice(0, 3)
                     .map((x) => x.bill.name)
                     .join(', ')}${plan.billsDue.length > 3 ? '…' : ''}`

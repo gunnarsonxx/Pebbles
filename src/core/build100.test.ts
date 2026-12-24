@@ -3,6 +3,7 @@ import { cashDates, forecastGoals } from './budget';
 import { billsLedger, comingOut, coverage, steadyBillsPlan } from './coverage';
 import { billsCalendar } from './ics';
 import { addDays } from './dates';
+import { detectRecurring } from './analytics';
 import { debtPlan, owedNow } from './debt';
 import { householdPlan, withPartner } from './household';
 import { tightCheck } from './tight';
@@ -192,5 +193,24 @@ describe('field notes, retirement and missed bills', () => {
     const b = bill('Discord', 10, 24, { notPaidFor: '2026-12-24' });
     expect(comingOut(b, '2026-12-28', '2027-01-10')).toEqual([{ due: '2026-12-24', date: '2026-12-28', overdue: true }]);
     expect(comingOut({ ...b, notPaidFor: null }, '2026-12-28', '2027-01-10')).toEqual([]);
+  });
+});
+
+describe('new bills are only ones you do not have', () => {
+  const tx = (date: string, amount: number, description: string, category: string) =>
+    ({ id: date + description + amount, accountId: 'a', date, description, merchant: '', amount, category, importId: null, excluded: false, note: '' }) as Transaction;
+  const months = ['2026-09', '2026-10', '2026-11', '2026-12'];
+  const txns = months.flatMap((m) => [
+    tx(`${m}-01`, -740, 'VENMO PAYMENT', 'p2p'),
+    tx(`${m}-12`, -9, 'LEMONADE INS', 'insurance'),
+    tx(`${m}-20`, -14, 'LEMONADE INS', 'insurance'),
+    tx(`${m}-17`, -11.99, 'SPOTIFY USA', 'subscriptions'),
+  ]);
+  const scan = (bills: Bill[]) => detectRecurring(txns, bills, '2026-12-24', { thorough: true }).map((r) => `${r.name} ${r.amount}`);
+  it('skips rent sent by Venmo and both Lemonade bills, and still finds Spotify', () => {
+    expect(scan([rent(), bill('Lemonade', 9, 12), { ...bill('Lemonade', 14, 20), id: 'l2' }]).map((x) => x.split(' ')[0])).toEqual(['Spotify']);
+  });
+  it('still offers the second Lemonade bill when only one is entered', () => {
+    expect(scan([rent(), bill('Lemonade', 9, 12)]).some((x) => /Lemonade.* 14$/.test(x))).toBe(true);
   });
 });
