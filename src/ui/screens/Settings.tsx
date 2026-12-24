@@ -23,11 +23,11 @@ import {
 } from 'lucide-react';
 import type { AppData } from '../../data/useData';
 import { useSync } from '../../data/useData';
-import { Field, NumberInput, Segmented, TextInput, ToggleRow, useConfirm, useToast } from '../components';
+import { Field, NumberInput, Segmented, Sheet, TextInput, ToggleRow, useConfirm, useToast } from '../components';
 import { saveSettings, checkTaxUpdates, exportBackup, restoreBackup } from '../../data/actions';
 import { syncClient, DEFAULT_PORT } from '../../data/syncClient';
 import { desktop, platformKind, type DesktopInfo, type DeviceInfo, type PairingInfo } from '../../platform';
-import { addDays, diffDays, fmtDay, fmtLong, toISO } from '../../core/dates';
+import { addDays, diffDays, fmtDay, fmtLong, fmtShort, toISO } from '../../core/dates';
 import { STATE_NAMES, rulesForYear } from '../../core/taxrules';
 import { holidaysFor, holidaysInYear } from '../../core/holidays';
 import { applyRegion, isCanada, PROVINCES, units } from '../../core/canada';
@@ -238,29 +238,88 @@ function PaySection({ s, set }: { s: Settings; set: (f: (s: Settings) => Setting
   );
 }
 
+const clock = (t: string) => {
+  const [h, m] = t.split(':').map(Number);
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m || 0).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
+};
+const WHOLE_DAY = { start: '00:00', end: '00:00', nextDay: true };
+
+/** "3:00 PM → midnight", "Midnight → 7:00 AM next day", or "All day" for the whole date. */
+function holidaySpan(w: { start: string; end: string; nextDay: boolean }) {
+  if (w.start === '00:00' && w.end === '00:00' && w.nextDay) return 'All day';
+  const start = w.start === '00:00' ? 'Midnight' : clock(w.start);
+  const end = w.end === '00:00' && w.nextDay ? 'midnight' : `${clock(w.end)}${w.nextDay ? ' next day' : ''}`;
+  return `${start} → ${end}`;
+}
+
 /** When one holiday's pay starts and ends. */
-function HolidayTimes({ id, h, up }: { id: string; h: Settings['pay']['holidays']; up: (patch: Partial<Settings['pay']['holidays']>) => void }) {
-  const w = h.windows?.[id] ?? { start: '00:00', end: '00:00', nextDay: true };
+function HolidayTimesSheet({
+  id,
+  name,
+  date,
+  h,
+  up,
+  mult,
+  onClose,
+}: {
+  id: string;
+  name: string;
+  date: string;
+  h: Settings['pay']['holidays'];
+  up: (patch: Partial<Settings['pay']['holidays']>) => void;
+  mult: number;
+  onClose: () => void;
+}) {
+  const w = h.windows?.[id] ?? WHOLE_DAY;
   const set = (patch: Partial<typeof w>) => up({ windows: { ...(h.windows ?? {}), [id]: { ...w, ...patch } } });
   return (
-    <div
-      className="row wrap tiny"
-      style={{ gap: 6, marginTop: 6 }}
-      onClick={(e) => {
-        // clicks on the words, not the fields, shouldn't untick the holiday
-        const tag = (e.target as HTMLElement).tagName;
-        if (tag !== 'INPUT' && tag !== 'SELECT' && tag !== 'OPTION') e.preventDefault();
-      }}
+    <Sheet
+      title={`${name} Hours`}
+      onClose={onClose}
+      footer={
+        <>
+          <button className="btn" onClick={() => set(WHOLE_DAY)}>
+            All Day
+          </button>
+          <button className="btn primary" onClick={onClose}>
+            Done
+          </button>
+        </>
+      }
     >
-      <span className="muted">From</span>
-      <input className="input" type="time" style={{ width: 120, padding: '4px 8px' }} value={w.start} aria-label="Holiday pay starts" onChange={(e) => set({ start: e.target.value || '00:00' })} />
-      <span className="muted">until</span>
-      <input className="input" type="time" style={{ width: 120, padding: '4px 8px' }} value={w.end} aria-label="Holiday pay ends" onChange={(e) => set({ end: e.target.value || '00:00' })} />
-      <select className="input" style={{ width: 'auto', padding: '4px 8px' }} value={w.nextDay ? 'next' : 'same'} aria-label="Ends on" onChange={(e) => set({ nextDay: e.target.value === 'next' })}>
-        <option value="same">the same day</option>
-        <option value="next">the next day</option>
-      </select>
-    </div>
+      <div className="col gap-l">
+        <Field label={`Holiday Pay Starts · ${fmtDay(date)}`}>
+          <input className="input" type="time" value={w.start} onChange={(e) => set({ start: e.target.value || '00:00' })} />
+        </Field>
+        <Field label="Holiday Pay Ends">
+          <input className="input" type="time" value={w.end} onChange={(e) => set({ end: e.target.value || '00:00' })} />
+        </Field>
+        <Segmented
+          value={w.nextDay ? 'next' : 'same'}
+          options={[
+            { value: 'same', label: `Same Day (${fmtShort(date)})` },
+            { value: 'next', label: `Next Day (${fmtShort(addDays(date, 1))})` },
+          ]}
+          onChange={(v) => set({ nextDay: v === 'next' })}
+        />
+        <div className="card tint" style={{ padding: 14 }}>
+          <div className="small">
+            Hours you work from{' '}
+            <strong>
+              {fmtDay(date)}, {clock(w.start)}
+            </strong>{' '}
+            until{' '}
+            <strong>
+              {fmtDay(w.nextDay ? addDays(date, 1) : date)}, {clock(w.end)}
+            </strong>{' '}
+            pay {mult}×.
+          </div>
+          <div className="tiny muted" style={{ marginTop: 6 }}>
+            Midnight (12:00 AM) the next day means the end of {fmtShort(date)}. Holidays next to each other, like Christmas Eve and Christmas, join into one stretch.
+          </div>
+        </div>
+      </div>
+    </Sheet>
   );
 }
 
@@ -269,6 +328,7 @@ export function HolidaySettings({ p, set, region = '' }: { p: Settings['pay']; s
   const up = (patch: Partial<Settings['pay']['holidays']>) => set((x) => ({ ...x, pay: { ...x.pay, holidays: { ...x.pay.holidays, ...patch, confirmed: true } } }));
   const year = new Date().getFullYear();
   const list = holidaysInYear(year, h, holidaysFor(isCanada(region)));
+  const [editing, setEditing] = useState<{ id: string; name: string; date: string } | null>(null);
   return (
     <div className="col gap-l">
       <div className="divider" />
@@ -311,13 +371,30 @@ export function HolidaySettings({ p, set, region = '' }: { p: Settings['pay']; s
                     {fmtDay(date)}
                     {def.federal ? '' : ' · not a federal holiday'}
                   </div>
-                  {on && h.rule === 'hours' && <HolidayTimes id={def.id} h={h} up={up} />}
+                  {on && h.rule === 'hours' && (
+                    <div className="tiny good" style={{ marginTop: 2 }}>
+                      {holidaySpan(h.windows?.[def.id] ?? WHOLE_DAY)}
+                    </div>
+                  )}
                 </div>
+                {on && h.rule === 'hours' && (
+                  <button
+                    className="btn small ghost"
+                    style={{ flexShrink: 0 }}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setEditing({ id: def.id, name: def.name, date });
+                    }}
+                  >
+                    Set Hours
+                  </button>
+                )}
               </label>
             );
           })}
         </div>
       </Field>
+      {editing && <HolidayTimesSheet {...editing} h={h} up={up} mult={p.holidayMultiplier} onClose={() => setEditing(null)} />}
     </div>
   );
 }
