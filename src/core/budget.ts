@@ -563,7 +563,10 @@ export function forecastGoals(opts: {
     for (const g of goals) {
       // (a payday on the goal's date still adds to it first; it's spent before the next payday)
       if (g.isEmergency || !g.targetDate || g.targetDate >= day || byGoal.get(g.id)!.spent) continue;
-      const amt = round2(bal.get(g.id) ?? 0);
+      // a full goal spends its target: cents over it (interest shared into it) stay in savings, and a few cents
+      // under it (rounding) don't make the trip cost less; a goal that isn't full spends what it has
+      const held = round2(bal.get(g.id) ?? 0);
+      const amt = held >= g.target - 0.5 ? g.target : held;
       byGoal.get(g.id)!.spent = g.targetDate;
       if (amt > 0) {
         withdrawals.push({ goalId: g.id, date: g.targetDate, amount: amt });
