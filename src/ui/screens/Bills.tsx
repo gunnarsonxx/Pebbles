@@ -30,7 +30,7 @@ export function BillsView({ data }: { data: AppData }) {
   const found = detectRecurring(data.txns, data.bills, data.today, { thorough, dismissed });
   const done = (b: Bill) => !!b.installments && installmentsLeft(b, data.today).left === 0;
   const bills = [...data.bills].sort((a, b) => Number(b.active && !done(b)) - Number(a.active && !done(a)) || a.dueDay - b.dueDay);
-  const tempLeft = data.bills.filter((b) => b.active && b.installments).reduce((t, b) => t + installmentsLeft(b, data.today).left * cashAmount(b, data.bills), 0);
+  const tempLeft = data.bills.filter((b) => b.active && b.installments).reduce((t, b) => t + billDueDates(b, data.today, '9999-12-31').reduce((x, d) => x + cashAmount(b, data.bills, d), 0), 0);
   const monthly = monthlyBillsTotal(data.bills);
   // Pay in 4 purchases at PayPal that aren't a bill yet, with payments still to come
   const newPayLater = payLaterPurchases(data.txns, data.accounts).filter((pl) => {
@@ -269,7 +269,7 @@ export function BillsView({ data }: { data: AppData }) {
                       </button>
                     )}
                   </div>
-                  {!b.installments && (
+                  {!done(b) && (
                     <button className="bill-usual tiny" aria-expanded={amountsFor === b.id} aria-label={`${b.name}: usual amount`} onClick={() => setAmountsFor(amountsFor === b.id ? null : b.id)}>
                       Usual Amount {amountsFor === b.id ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                     </button>
@@ -343,7 +343,7 @@ function BillAmounts({ bill, data, onDone }: { bill: Bill; data: AppData; onDone
   return (
     <div className="bill-amounts">
       <div className="form-grid two">
-        <Field label="Usual Amount" hint="Planned for every bill">
+        <Field label="Usual Amount" hint={bill.installments ? 'Each payment' : 'Planned for every bill'}>
           <NumberInput value={b.amount || null} onChange={(v) => setB({ ...b, amount: v ?? 0 })} prefix="$" allowEmpty ariaLabel={`${bill.name} usual amount`} />
         </Field>
         {dues.map((d) => (

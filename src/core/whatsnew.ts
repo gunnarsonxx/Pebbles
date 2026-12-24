@@ -12,7 +12,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     date: '2026-12-24',
     title: 'Change any bill’s amount from the list',
     items: [
-      'Budget → Bills: every ongoing bill has a Usual Amount dropdown. Change what it usually is, or enter a different amount for just the next one.',
+      'Budget → Bills: every bill has a Usual Amount dropdown. Change what it usually is, or enter a different amount for just the next one.',
       'If something goes wrong, Pebbles now shows what happened and how to get going again instead of a blank window.',
     ],
   },

@@ -71,4 +71,8 @@ describe('one unusual bill', () => {
     expect(amountDue(util, [tx('2026-12-23', -130, 'UTILITIES')], [util], today)).toBe('2027-01-28');
     expect(amountDue(util, [], [util], '2026-12-30', '2026-12-29')).toBe('2026-12-28');
   });
+  it('works for one payment of a temporary bill too', () => {
+    const b = setOnce(bill('Etsy', 26.35, 7, { frequency: 'biweekly', installments: { first: '2026-12-21', count: 3 } }), '2027-01-04', 40);
+    expect(billsDueBetween([b], '2026-12-21', '2027-03-01').map((x) => x.amount)).toEqual([26.35, 40, 26.35]);
+  });
 });
