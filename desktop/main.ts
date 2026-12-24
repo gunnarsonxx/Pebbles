@@ -118,6 +118,21 @@ function createWindow() {
   win.webContents.on('will-navigate', (e, url) => {
     if (!url.startsWith(`${SCHEME}://`)) e.preventDefault();
   });
+  // F5 or Ctrl+R reloads the window
+  win.webContents.on('before-input-event', (e, input) => {
+    if (input.type === 'keyDown' && (input.key === 'F5' || (input.control && input.key.toLowerCase() === 'r'))) {
+      e.preventDefault();
+      win?.webContents.reload();
+    }
+  });
+  // the page crashed, or couldn't load: open it again (a few times at most) rather than leaving a blank window
+  let reloads = 0;
+  const again = (why: string) => {
+    console.error('Pebbles: window failed:', why);
+    if (reloads++ < 3) setTimeout(() => void win?.loadURL(`${SCHEME}://app/index.html`), 1000 * reloads);
+  };
+  win.webContents.on('render-process-gone', (_e, d) => d.reason !== 'clean-exit' && again(d.reason));
+  win.webContents.on('did-fail-load', (_e, code, desc, _url, main) => main && code !== -3 && again(desc));
   win.on('close', (e) => {
     if (win) prefs.bounds = win.getNormalBounds();
     void savePrefs();

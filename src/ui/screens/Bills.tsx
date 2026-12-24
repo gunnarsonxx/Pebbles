@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { COMMUNITY } from '../../core/edition';
-import { CalendarPlus, ChevronLeft, ChevronRight, Plus, Search, Users, X } from 'lucide-react';
+import { CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Plus, Search, Users, X } from 'lucide-react';
 import type { AppData, LookAheadCheck, LookAheadPlan } from '../../data/useData';
 import { CategoryIcon, Field, NumberInput, Segmented, Sheet, TextInput, ToggleRow, useToast } from '../components';
 import { amountOn, billDueDates, billsDueBetween, installmentsLeft, monthlyBillsTotal, monthlyEquivalent, onceAmount, roommateTransfer, setOnce, yourAmount } from '../../core/budget';
@@ -23,6 +23,7 @@ export function BillsView({ data }: { data: AppData }) {
   const [month, setMonth] = useState(data.today.slice(0, 7));
   const swipe = useRef<{ x: number; y: number } | null>(null);
   const [editing, setEditing] = useState<Bill | null>(null);
+  const [amountsFor, setAmountsFor] = useState<string | null>(null);
   const [thorough, setThorough] = useState(false);
   const [picked, setPicked] = useState<string | null>(null);
   const dismissed = useMemo(() => new Set([...data.dismissed].filter((d) => d.startsWith('bill:')).map((d) => d.slice(5))), [data.dismissed]);
@@ -237,35 +238,43 @@ export function BillsView({ data }: { data: AppData }) {
               const paid = soon ? billPaid(b, soon, data.txns, t, data.bills) : false;
               const byHand = !!soon && paidByHand(b, soon);
               return (
-                <div key={b.id} className="list-item" style={{ padding: 0, ...(!b.active || done(b) ? { opacity: 0.5 } : {}) }}>
-                  <button className="row grow" style={{ gap: 12, background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: '10px 0', minWidth: 0 }} onClick={() => setEditing(b)}>
-                    <CategoryIcon id={b.category} size={34} />
-                    <div className="grow" style={{ minWidth: 0 }}>
-                      <div className="strong ellipsis">{b.name}</div>
-                      <div className="tiny muted">
-                        {freqLabel(b)}
-                        {b.autopay ? ' · autopay' : ''}
-                        {b.yourSharePct != null && b.yourSharePct < 100 ? ` · your share ${b.yourSharePct}%` : ''}
-                        {b.toRoommate ? ' · paid to roommate' : ''}
-                      </div>
-                      {next && onceAmount(b, next) != null && (
-                        <div className="tiny warn">
-                          {usd(amountOn(b, next))} on {fmtShort(next)} only
+                <div key={b.id} className="bill-row" style={!b.active || done(b) ? { opacity: 0.5 } : undefined}>
+                  <div className="row">
+                    <button className="row grow" style={{ gap: 12, background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: '10px 0', minWidth: 0 }} onClick={() => setEditing(b)}>
+                      <CategoryIcon id={b.category} size={34} />
+                      <div className="grow" style={{ minWidth: 0 }}>
+                        <div className="strong ellipsis">{b.name}</div>
+                        <div className="tiny muted">
+                          {freqLabel(b)}
+                          {b.autopay ? ' · autopay' : ''}
+                          {b.yourSharePct != null && b.yourSharePct < 100 ? ` · your share ${b.yourSharePct}%` : ''}
+                          {b.toRoommate ? ' · paid to roommate' : ''}
                         </div>
-                      )}
-                      {soon && <div className={`tiny ${paid ? 'good' : 'muted'}`}>{paid ? `✓ Paid for ${fmtShort(soon)}` : `Next due ${fmtShort(soon)}`}</div>}
-                    </div>
-                    <div className="amount">{usd(b.amount)}</div>
-                  </button>
-                  {soon && (
-                    <button
-                      className="btn small ghost"
-                      style={{ marginLeft: 8, flexShrink: 0 }}
-                      onClick={() => void saveBill(!paid ? { ...b, paidThrough: soon, notPaidFor: null } : byHand ? { ...b, paidThrough: addDays(soon, -1) } : { ...b, notPaidFor: soon })}
-                    >
-                      {!paid ? 'Already Paid' : byHand ? 'Undo' : 'Not Paid'}
+                        {next && onceAmount(b, next) != null && (
+                          <div className="tiny warn">
+                            {usd(amountOn(b, next))} on {fmtShort(next)} only
+                          </div>
+                        )}
+                        {soon && <div className={`tiny ${paid ? 'good' : 'muted'}`}>{paid ? `✓ Paid for ${fmtShort(soon)}` : `Next due ${fmtShort(soon)}`}</div>}
+                      </div>
+                      <div className="amount">{usd(b.amount)}</div>
+                    </button>
+                    {soon && (
+                      <button
+                        className="btn small ghost"
+                        style={{ marginLeft: 8, flexShrink: 0 }}
+                        onClick={() => void saveBill(!paid ? { ...b, paidThrough: soon, notPaidFor: null } : byHand ? { ...b, paidThrough: addDays(soon, -1) } : { ...b, notPaidFor: soon })}
+                      >
+                        {!paid ? 'Already Paid' : byHand ? 'Undo' : 'Not Paid'}
+                      </button>
+                    )}
+                  </div>
+                  {!b.installments && (
+                    <button className="bill-usual tiny" aria-expanded={amountsFor === b.id} aria-label={`${b.name}: usual amount`} onClick={() => setAmountsFor(amountsFor === b.id ? null : b.id)}>
+                      Usual Amount {amountsFor === b.id ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                     </button>
                   )}
+                  {amountsFor === b.id && <BillAmounts key={b.id} bill={b} data={data} onDone={() => setAmountsFor(null)} />}
                 </div>
               );
             })}
@@ -323,6 +332,58 @@ export function BillsView({ data }: { data: AppData }) {
   );
 }
 
+/** The dropdown under a bill: what it usually is, and a different amount for just one due date. */
+function BillAmounts({ bill, data, onDone }: { bill: Bill; data: AppData; onDone: () => void }) {
+  const toast = useToast();
+  const [b, setB] = useState(bill);
+  const next = useMemo(() => (bill.active ? amountDue(bill, data.txns, data.bills, data.today) : null), [bill, data]);
+  // split off rent: last month's bill still matters, because rent on the 1st pays for the month before
+  const offRent = !!bill.fromRent && bill.yourSharePct != null && bill.yourSharePct < 100;
+  const dues = next ? [...(offRent ? billDueDates(bill, addDays(next, -45), next).slice(-1) : []), next] : [];
+  return (
+    <div className="bill-amounts">
+      <div className="form-grid two">
+        <Field label="Usual Amount" hint="Planned for every bill">
+          <NumberInput value={b.amount || null} onChange={(v) => setB({ ...b, amount: v ?? 0 })} prefix="$" allowEmpty ariaLabel={`${bill.name} usual amount`} />
+        </Field>
+        {dues.map((d) => (
+          <Field
+            key={d}
+            label={`Just the ${fmtShort(d)} Bill`}
+            hint={offRent ? `Only if it’s different. Their share comes off ${monthName(addMonths(d.slice(0, 7), 1))} rent` : 'Only if it’s different'}
+          >
+            <NumberInput
+              value={onceAmount(b, d)}
+              onChange={(v) => setB(setOnce(b, d, v))}
+              prefix="$"
+              placeholder={b.amount ? b.amount.toFixed(2) : ''}
+              allowEmpty
+              ariaLabel={`${bill.name} ${fmtShort(d)} amount`}
+            />
+          </Field>
+        ))}
+      </div>
+      <div className="row" style={{ gap: 8, marginTop: 12 }}>
+        <button
+          className="btn small primary"
+          disabled={!(b.amount > 0)}
+          onClick={async () => {
+            // only the amounts, onto the bill as it is now
+            await saveBill({ ...bill, amount: b.amount, oneOff: b.oneOff, pastOff: b.pastOff });
+            toast(`${bill.name} saved.`);
+            onDone();
+          }}
+        >
+          Save
+        </button>
+        <button className="btn small ghost" onClick={onDone}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function freqLabel(b: Bill): string {
   if (b.installments) {
     const t = installmentsLeft(b, todayISO());
@@ -370,11 +431,6 @@ export function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
   const isNew = !store.get('bills', bill.id);
   const billCats = CATEGORIES.filter((c) => c.group === 'bills' || ['transport', 'health', 'pets', 'household'].includes(c.id));
   const split = b.yourSharePct != null && b.yourSharePct < 100;
-  // one bill that's higher or lower than usual (utilities): its own amount, for the next due date only
-  const varies = !b.installments && (!!b.amountReminder || !!b.oneOff || looksVariable(b));
-  const nextDue = useMemo(() => (varies ? amountDue(b, store.list('transactions'), store.list('bills'), todayISO()) : null), [varies, b.dueDay, b.dueMonth, b.frequency, b.anchorDate]);
-  // split off rent: last month's bill still matters, because rent on the 1st pays for the month before
-  const dues = varies && nextDue ? [...(split && b.fromRent ? billDueDates(b, addDays(nextDue, -45), nextDue).slice(-1) : []), nextDue] : [];
   return (
     <Sheet
       title={isNew ? 'New Bill' : 'Edit Bill'}
@@ -466,18 +522,9 @@ export function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
           </>
         ) : (
           <div className="form-grid two">
-            <Field label={varies ? 'Usual Amount' : 'Amount'} hint={split ? 'The full bill' : undefined}>
+            <Field label="Usual Amount" hint={split ? 'The full bill' : undefined}>
               <NumberInput value={b.amount} onChange={(v) => setB({ ...b, amount: v ?? 0 })} prefix="$" />
             </Field>
-            {dues.map((d) => (
-              <Field
-                key={d}
-                label={`Just the ${fmtShort(d)} Bill`}
-                hint={split && b.fromRent ? `If it’s different. Their share comes off ${monthName(addMonths(d.slice(0, 7), 1))} rent` : 'Only if it’s different this time'}
-              >
-                <NumberInput value={onceAmount(b, d)} onChange={(v) => setB(setOnce(b, d, v))} prefix="$" placeholder={b.amount ? b.amount.toFixed(2) : ''} allowEmpty />
-              </Field>
-            ))}
             <Field label="How Often">
               <select className="input" value={b.frequency} onChange={(e) => setB({ ...b, frequency: e.target.value as BillFrequency })}>
                 <option value="monthly">Every Month</option>

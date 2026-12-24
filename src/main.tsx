@@ -4,6 +4,7 @@ import '@fontsource-variable/inter';
 import '@fontsource-variable/fraunces';
 import './ui/theme.css';
 import { App } from './ui/App';
+import { ErrorBoundary, RecoveryScreen, errorDetails } from './ui/Recovery';
 import { store } from './data/store';
 import { syncClient } from './data/syncClient';
 import { checkTaxUpdates, getSettings, updateMarket } from './data/actions';
@@ -13,11 +14,18 @@ import { startAutopilot } from './data/autopilot';
 import { loadBankLog, recoverPendingLinks, syncAllBanks } from './data/bank';
 import { checkGuidelineUpdates, refreshStorePrices } from './data/groceryActions';
 
+const root = createRoot(document.getElementById('root')!);
+
 async function boot() {
-  await store.init();
   document.title = APP_NAME;
-  const root = createRoot(document.getElementById('root')!);
-  root.render(<App />);
+  // the saved data normally opens in well under a second: if it's stuck, say so instead of staying blank
+  const stuck = setTimeout(() => root.render(<RecoveryScreen title="Pebbles Can’t Open Its Data Yet" details={errorDetails(new Error('Opening the saved data took over 10 seconds'))} />), 10_000);
+  await store.init().finally(() => clearTimeout(stuck));
+  root.render(
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>,
+  );
   void syncClient.start();
   void setupNative();
   startAutopilot();
@@ -60,4 +68,7 @@ async function boot() {
   setInterval(() => void syncAllBanks(), 30 * 60_000);
 }
 
-void boot();
+boot().catch((e) => {
+  console.error('Pebbles: could not start', e);
+  root.render(<RecoveryScreen title="Pebbles Couldn’t Start" details={errorDetails(e)} />);
+});

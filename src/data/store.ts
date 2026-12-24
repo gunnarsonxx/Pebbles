@@ -13,6 +13,25 @@ type Listener = () => void;
 
 const DB_NAME = 'pebbles';
 
+// a record without these can't be used anywhere (and used to take the whole app down with it): skip it
+const NEEDS: Partial<Record<CollectionName, Record<string, 'string' | 'array'>>> = {
+  accounts: { name: 'string' },
+  transactions: { date: 'string', description: 'string' },
+  bills: { name: 'string', frequency: 'string' },
+  goals: { name: 'string' },
+  contributions: { date: 'string', goalId: 'string' },
+  receipts: { date: 'string', items: 'array' },
+  drives: { date: 'string' },
+  pantry: { name: 'string', key: 'string' },
+};
+function usable(c: CollectionName, data: unknown): boolean {
+  if (!data || typeof data !== 'object') return false;
+  return Object.entries(NEEDS[c] ?? {}).every(([k, t]) => {
+    const v = (data as Record<string, unknown>)[k];
+    return t === 'array' ? Array.isArray(v) : typeof v === 'string';
+  });
+}
+
 export class Store {
   private db: IDBPDatabase | null = null;
   private recs = new Map<string, StoredRecord>();
@@ -85,7 +104,10 @@ export class Store {
   list<C extends CollectionName>(c: C): CollectionMap[C][] {
     const hit = this.cache.get(c);
     if (hit) return hit as CollectionMap[C][];
-    const arr = [...(this.byCol.get(c)?.values() ?? [])].map((r) => r.data as CollectionMap[C]);
+    const all = [...(this.byCol.get(c)?.values() ?? [])];
+    const good = all.filter((r) => usable(c, r.data));
+    if (good.length < all.length) console.warn(`Pebbles: skipped ${all.length - good.length} damaged ${c} record(s)`);
+    const arr = good.map((r) => r.data as CollectionMap[C]);
     this.cache.set(c, arr);
     return arr;
   }

@@ -9,7 +9,16 @@
     <title>Pebbles</title>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <p style="font: 15px system-ui, sans-serif; text-align: center; margin-top: 40vh; opacity: 0; animation: opening 0.3s 3s forwards">Opening Pebbles…</p>
+      <style>
+        @keyframes opening {
+          to {
+            opacity: 0.7;
+          }
+        }
+      </style>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

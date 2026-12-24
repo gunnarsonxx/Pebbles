@@ -19,6 +19,7 @@ import { onBack, pairEvents } from '../platform/native';
 import { useToast } from './components';
 import { platformKind } from '../platform';
 import { UpdatePill } from './UpdateCard';
+import { ErrorBoundary } from './Recovery';
 
 export type Tab = 'home' | 'paycheck' | 'budget' | 'groceries' | 'savings' | 'settings';
 /** Older names still used by some buttons: where they lead now. */
@@ -235,12 +236,14 @@ export function App() {
           </header>
           <PairListener />
           <main className="content">
-            {tab === 'home' && <HomeScreen data={data} go={go} />}
-            {tab === 'paycheck' && <PaycheckScreen data={data} go={go} view={subs.paycheck} setView={(v) => setSub('paycheck', v)} />}
-            {tab === 'budget' && <BudgetScreen data={data} go={go} view={subs.budget} setView={(v) => setSub('budget', v)} />}
-            {tab === 'groceries' && <GroceriesScreen data={data} go={go} view={subs.groceries} setView={(v) => setSub('groceries', v)} />}
-            {tab === 'savings' && <SavingsScreen data={data} go={go} view={subs.savings} setView={(v) => setSub('savings', v)} />}
-            {tab === 'settings' && <SettingsScreen data={data} section={subs.settings} open={(v) => setSub('settings', v)} />}
+            <ErrorBoundary key={`${tab}/${subs[tab] ?? ''}`} screen>
+              {tab === 'home' && <HomeScreen data={data} go={go} />}
+              {tab === 'paycheck' && <PaycheckScreen data={data} go={go} view={subs.paycheck} setView={(v) => setSub('paycheck', v)} />}
+              {tab === 'budget' && <BudgetScreen data={data} go={go} view={subs.budget} setView={(v) => setSub('budget', v)} />}
+              {tab === 'groceries' && <GroceriesScreen data={data} go={go} view={subs.groceries} setView={(v) => setSub('groceries', v)} />}
+              {tab === 'savings' && <SavingsScreen data={data} go={go} view={subs.savings} setView={(v) => setSub('savings', v)} />}
+              {tab === 'settings' && <SettingsScreen data={data} section={subs.settings} open={(v) => setSub('settings', v)} />}
+            </ErrorBoundary>
           </main>
         </div>
         <nav className="tabbar" aria-label="Main">

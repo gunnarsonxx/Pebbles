@@ -161,7 +161,7 @@ function GoalCard({ g, data, open }: { g: Goal; data: AppData; open: (id: string
   const bal = data.balances.get(g.id) ?? 0;
   const pct = g.target > 0 ? bal / g.target : 0;
   const next = perCheck.get(g.id) ?? 0;
-  const gem = GEM_BY_ID[g.gem];
+  const gem = GEM_BY_ID[g.gem] ?? GEM_BY_ID.quartz;
   // one forecast for everything: your savings walked forward check by check, goals filled in order
   const f = data.goalForecast.get(g.id);
   const must = !g.isEmergency && !!g.mustHit && !!g.targetDate;
