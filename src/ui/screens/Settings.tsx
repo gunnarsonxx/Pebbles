@@ -27,7 +27,7 @@ import { Field, NumberInput, Segmented, Sheet, TextInput, ToggleRow, useConfirm,
 import { saveSettings, checkTaxUpdates, exportBackup, restoreBackup } from '../../data/actions';
 import { syncClient, DEFAULT_PORT } from '../../data/syncClient';
 import { desktop, platformKind, type DesktopInfo, type DeviceInfo, type PairingInfo } from '../../platform';
-import { addDays, diffDays, fmtDay, fmtLong, fmtShort, toISO } from '../../core/dates';
+import { addDays, diffDays, fmtDay, fmtLong, fmtShort, toISO, today } from '../../core/dates';
 import { STATE_NAMES, rulesForYear } from '../../core/taxrules';
 import { holidaysFor, holidaysInYear } from '../../core/holidays';
 import { applyRegion, isCanada, PROVINCES, units } from '../../core/canada';
@@ -37,7 +37,7 @@ import { statusLabel } from '../../core/tax';
 import { FOOD_PLAN_LABEL, foodPlanMonthly } from '../../core/food';
 import { usd, uid } from '../../core/money';
 import { store } from '../../data/store';
-import type { DeductionKind, PayrollDeduction, Settings } from '../../core/types';
+import type { DeductionKind, PayrollDeduction, Settings, SharedHousehold } from '../../core/types';
 
 function Section({ title, children, id }: { title: string; children: ReactNode; id?: string }) {
   return (
@@ -130,6 +130,7 @@ export function SettingsScreen({ data, section, open }: { data: AppData; section
             <SavingsPick data={data} />
           </Section>
           <HouseholdSection s={s} set={set} />
+          <SharedSection s={s} set={set} />
         </>
       )}
       {section === 'connections' && (
@@ -624,6 +625,61 @@ function DeductionsSection({ s, set }: { s: Settings; set: (f: (s: Settings) => 
 }
 
 // ---------------- household ----------------
+
+/** Two paychecks, one plan. Everything about it stays hidden until it's on. */
+function SharedSection({ s, set }: { s: Settings; set: (f: (s: Settings) => Settings) => void }) {
+  const h: SharedHousehold = s.household.shared ?? { on: false, name: '', netPerCheck: 0, frequency: 'biweekly', nextPayday: today(), split: 'income', savingsPerCheck: 0 };
+  // the bills amount is worked out fresh when who pays what changes
+  const up = (patch: Partial<SharedHousehold>) => set((x) => ({ ...x, household: { ...x.household, shared: { ...h, ...patch } }, budget: { ...x.budget, billsTopUp: null } }));
+  return (
+    <Section title="Shared Household">
+      <ToggleRow title="Plan With a Partner’s Paycheck Too" hint="Two paychecks paying the same bills and saving for the same goals" on={h.on} onChange={(on) => up({ on })} />
+      {h.on && (
+        <div className="col gap-l mt">
+          <div className="form-grid two">
+            <Field label="Their Name">
+              <TextInput value={h.name} onChange={(name) => up({ name })} />
+            </Field>
+            <Field label="Their Take-Home Each Check">
+              <NumberInput value={h.netPerCheck || null} allowEmpty onChange={(v) => up({ netPerCheck: Math.max(0, v ?? 0) })} prefix="$" />
+            </Field>
+            <Field label="They’re Paid">
+              <select className="input" value={h.frequency} onChange={(e) => up({ frequency: e.target.value as SharedHousehold['frequency'] })}>
+                <option value="weekly">Every week</option>
+                <option value="biweekly">Every 2 weeks</option>
+                <option value="monthly">Once a month</option>
+              </select>
+            </Field>
+            <Field label="Their Next Payday">
+              <input className="input" type="date" value={h.nextPayday} onChange={(e) => e.target.value && up({ nextPayday: e.target.value })} />
+            </Field>
+          </div>
+          <Field label="How You Share the Bills">
+            <Segmented
+              value={h.split}
+              options={[
+                { value: 'income', label: 'By Income' },
+                { value: 'even', label: '50/50' },
+                { value: 'custom', label: 'Custom' },
+              ]}
+              onChange={(split) => up({ split })}
+            />
+          </Field>
+          <div className="form-grid two">
+            {h.split === 'custom' && (
+              <Field label="Their Part of the Bills">
+                <NumberInput value={h.customPct ?? 50} onChange={(v) => up({ customPct: Math.min(100, Math.max(0, v ?? 50)) })} suffix="%" />
+              </Field>
+            )}
+            <Field label="They Put Into Goals" hint="Each of their checks">
+              <NumberInput value={h.savingsPerCheck || null} allowEmpty onChange={(v) => up({ savingsPerCheck: Math.max(0, v ?? 0) })} prefix="$" />
+            </Field>
+          </div>
+        </div>
+      )}
+    </Section>
+  );
+}
 
 function HouseholdSection({ s, set }: { s: Settings; set: (f: (s: Settings) => Settings) => void }) {
   const h = s.household;

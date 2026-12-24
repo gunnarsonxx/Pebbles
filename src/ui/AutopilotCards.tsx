@@ -17,6 +17,8 @@ import {
   ChevronUp,
 } from 'lucide-react';
 import { SavingsGraph, SplitBar } from './charts';
+import { WhyLine } from './WhyLine';
+import { isPartnerBill } from '../core/household';
 import { Field, GemIcon, NumberInput, Segmented, Sheet, useToast } from './components';
 import { store } from '../data/store';
 import { saveBill, saveSettings } from '../data/actions';
@@ -118,8 +120,10 @@ export function PaydayCard({ data, onDetails }: { data: AppData; onDetails: () =
             hint: `${usd(plan.essentials, true)} groceries & gas · ${usd(Math.max(0, plan.personal), true)} to enjoy`,
           },
           { key: 'save', label: 'Savings', value: plan.savings, color: 'var(--jade)', hint: `${Math.round(plan.savingsRate * 100)}% of take-home` },
+          ...(plan.debt > 0 ? [{ key: 'debt', label: 'Debt', value: plan.debt, color: 'var(--spend)' }] : []),
         ]}
       />
+      <WhyLine data={data} only={['bills', 'savings']} />
       {data.advances && data.advances.taken > 0 && payday === data.upcoming.period.payday && (
         <p className="tiny muted mt-s">
           {usd(data.advances.taken)} already taken early with DailyPay{data.advances.fees ? ` (+${usd(data.advances.fees)} fees)` : ''}, so this check is that much smaller.
@@ -435,8 +439,8 @@ export function CoverageCard({ data, part }: { data: AppData; part?: 'now' | 'ah
   const st = chosen ? (b.steady ?? null) : null;
   const planned = chosen && data.plan.billsTopUp && data.upcoming.period.payday === c.nextPayday ? data.plan.bills : b.topUp;
   const ahead = round2(planned - b.topUp);
-  const before = b.bills.filter((x) => x.beforePayday && !x.paid);
-  const after = b.bills.filter((x) => !x.beforePayday && !x.paid);
+  const before = b.bills.filter((x) => x.beforePayday && !x.paid && !isPartnerBill(x.bill));
+  const after = b.bills.filter((x) => !x.beforePayday && !x.paid && !isPartnerBill(x.bill));
   const shown = b.bills.filter((x) => (part === 'now' ? x.beforePayday : part === 'ahead' ? !x.beforePayday : true));
   const tone = part === 'now' ? (b.shortNow > 0 ? 'bad' : 'good') : b.status === 'short' ? 'bad' : b.status === 'topup' ? 'warn' : 'good';
   const name = (a: Account) => `${a.institution && !a.name.includes(a.institution) ? `${a.institution} ` : ''}${a.name}`;
@@ -488,6 +492,7 @@ export function CoverageCard({ data, part }: { data: AppData; part?: 'now' | 'ah
                 ? `Move ${usd(planned, true)} to ${b.account.name} From ${NextCheck} Check`
                 : `${b.account.name} Covers Every Bill Through ${through}`}
       </div>
+      {showAhead && <WhyLine data={data} only={['bills']} />}
       {showAhead && st && b.status !== 'short' && <SteadyBreakdown st={st} balance={b.balance} />}
       {showAhead && st?.stillShort && b.status !== 'short' && (
         <p className="small" style={{ margin: '8px 0 0' }}>
@@ -619,18 +624,24 @@ export function CoverageCard({ data, part }: { data: AppData; part?: 'now' | 'ah
                     {x.bill.toRoommate ? ' · to roommate' : ''}
                   </span>
                   <span className="row" style={{ gap: 8 }}>
-                    <span className="num">{x.paid ? 'paid' : usd(x.amount)}</span>
-                    <button
-                      className="link-btn tiny"
-                      onClick={() =>
-                        void saveBill(
-                          !x.paid ? { ...x.bill, paidThrough: x.due, notPaidFor: null } : paidByHand(x.bill, x.due) ? { ...x.bill, paidThrough: addDays(x.due, -1) } : { ...x.bill, notPaidFor: x.due },
-                        )
-                      }
-                      aria-label={x.paid ? `${x.bill.name} isn’t paid yet` : `${x.bill.name} is already paid`}
-                    >
-                      {!x.paid ? 'Already Paid' : paidByHand(x.bill, x.due) ? 'Undo' : 'Not Paid'}
-                    </button>
+                    <span className="num">{x.paid ? 'paid' : x.amount < 0 ? `+${usd(-x.amount)}` : usd(x.amount)}</span>
+                    {!isPartnerBill(x.bill) && (
+                      <button
+                        className="link-btn tiny"
+                        onClick={() =>
+                          void saveBill(
+                            !x.paid
+                              ? { ...x.bill, paidThrough: x.due, notPaidFor: null }
+                              : paidByHand(x.bill, x.due)
+                                ? { ...x.bill, paidThrough: addDays(x.due, -1) }
+                                : { ...x.bill, notPaidFor: x.due },
+                          )
+                        }
+                        aria-label={x.paid ? `${x.bill.name} isn’t paid yet` : `${x.bill.name} is already paid`}
+                      >
+                        {!x.paid ? 'Already Paid' : paidByHand(x.bill, x.due) ? 'Undo' : 'Not Paid'}
+                      </button>
+                    )}
                   </span>
                 </div>
               ))}

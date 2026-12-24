@@ -102,11 +102,17 @@ export function ScanKitchenSheet({ data, onClose }: { data: AppData; onClose: ()
     }
   };
 
-  const addTyped = () => update((all) => [...all, { key: `typed:${nextId.current++}`, code: null, status: 'unknown', info: null, name: '', seen: 1, left: 'full', count: null, always: false, inPantry: false, separate: false }]);
+  const addTyped = () =>
+    update((all) => [
+      ...all,
+      { key: `typed:${nextId.current++}`, code: null, status: 'unknown', info: null, name: '', seen: 1, left: 'full', count: null, always: false, inPantry: false, separate: false },
+    ]);
 
   // the pantry item a scan would update, by name (and its full name when it has one)
   const pantryMatch = (f: Found) => {
-    const p = f.info ? findSame(data.pantry, { key: cleanItemName(f.name || f.info.name).key, name: f.name || f.info.name, raw: f.info.product ?? f.name, desc: f.info.product ?? undefined }) : undefined;
+    const p = f.info
+      ? findSame(data.pantry, { key: cleanItemName(f.name || f.info.name).key, name: f.name || f.info.name, raw: f.info.product ?? f.name, desc: f.info.product ?? undefined })
+      : undefined;
     return p ? `${p.name}${p.desc ? ` (${p.desc})` : ''}` : 'the same item';
   };
   const ready = found.filter((f) => f.name.trim() && f.status !== 'looking' && ((f.count != null ? f.count > 0 : f.left !== 'gone') || f.always));
@@ -117,7 +123,17 @@ export function ScanKitchenSheet({ data, onClose }: { data: AppData; onClose: ()
     const picks: KitchenPick[] = ready.map((f) => {
       const c = cleanItemName(f.name);
       return {
-        item: { raw: f.info?.product ?? f.name, desc: f.info?.product ?? undefined, name: f.name.trim(), key: c.key, price: f.info?.price ?? 0, qty: f.seen, dept: f.info?.dept ?? deptFor(f.name, c.key, data.itemRules), pack: f.info?.pack ?? null, upc: f.code },
+        item: {
+          raw: f.info?.product ?? f.name,
+          desc: f.info?.product ?? undefined,
+          name: f.name.trim(),
+          key: c.key,
+          price: f.info?.price ?? 0,
+          qty: f.seen,
+          dept: f.info?.dept ?? deptFor(f.name, c.key, data.itemRules),
+          pack: f.info?.pack ?? null,
+          upc: f.code,
+        },
         separate: f.separate,
         left: f.left,
         count: f.count,
@@ -133,7 +149,14 @@ export function ScanKitchenSheet({ data, onClose }: { data: AppData; onClose: ()
         'barcodes',
         named.map((f) => {
           const c = cleanItemName(f.name);
-          return { id: barcodeId(f.code!), name: f.name.trim(), dept: f.info?.dept ?? deptFor(f.name, c.key, data.itemRules), pack: f.info?.pack ?? null, product: f.info?.product ?? null, at: Date.now() };
+          return {
+            id: barcodeId(f.code!),
+            name: f.name.trim(),
+            dept: f.info?.dept ?? deptFor(f.name, c.key, data.itemRules),
+            pack: f.info?.pack ?? null,
+            product: f.info?.product ?? null,
+            at: Date.now(),
+          };
         }),
       );
     toast(done);
@@ -175,7 +198,8 @@ export function ScanKitchenSheet({ data, onClose }: { data: AppData; onClose: ()
       <input ref={pickRef} type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={(e) => (void scan(Array.from(e.target.files ?? [])), (e.target.value = ''))} />
       <div className="col gap-l">
         <p className="small ink2" style={{ margin: 0 }}>
-          Photograph the barcode on each thing in your kitchen (a few in one photo is fine), then say how much is left. Items from your receipts are recognized right away; the rest are looked up in free product databases.
+          Photograph the barcode on each thing in your kitchen (a few in one photo is fine), then say how much is left. Items from your receipts are recognized right away; the rest are looked up in
+          free product databases.
         </p>
         <div className="row wrap" style={{ gap: 8 }}>
           <button className="btn primary" onClick={() => cameraRef.current?.click()}>
@@ -220,7 +244,13 @@ export function ScanKitchenSheet({ data, onClose }: { data: AppData; onClose: ()
             <div key={f.key} className="list-item" style={{ flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
               <div className="grow" style={{ minWidth: 170 }}>
                 <div className="row" style={{ gap: 6, alignItems: 'center' }}>
-                  <button className={`staple-star${f.always ? ' on' : ''}`} aria-pressed={f.always} aria-label="Staple" title="Staple: something you always get" onClick={() => setOne(f.key, { always: !f.always })}>
+                  <button
+                    className={`staple-star${f.always ? ' on' : ''}`}
+                    aria-pressed={f.always}
+                    aria-label="Staple"
+                    title="Staple: something you always get"
+                    onClick={() => setOne(f.key, { always: !f.always })}
+                  >
                     {f.always ? '★' : '☆'}
                   </button>
                   <input

@@ -3,7 +3,13 @@ import { cashDates, forecastGoals } from './budget';
 import { billsLedger, comingOut, coverage, steadyBillsPlan } from './coverage';
 import { billsCalendar } from './ics';
 import { addDays } from './dates';
-import type { Bill, Goal, Transaction } from './types';
+import { debtPlan, owedNow } from './debt';
+import { householdPlan, withPartner } from './household';
+import { tightCheck } from './tight';
+import { changeLine, changesBetween, type Snapshot } from './why';
+import { regularNotes } from './notes';
+import { retireNow } from './retire';
+import type { Bill, Debt, Goal, SharedHousehold, Transaction } from './types';
 
 const bill = (name: string, amount: number, dueDay: number, more: Partial<Bill> = {}): Bill =>
   ({ id: name, name, amount, dueDay, frequency: 'monthly', dueMonth: null, anchorDate: null, category: 'housing', autopay: true, active: true, matchPattern: '', createdAt: 0, ...more }) as Bill;
@@ -52,10 +58,139 @@ describe('goal dates and the savings graph agree', () => {
     const goals = [
       { id: 'em', name: 'Bedrock', target: 5300, isEmergency: true, priority: 3, createdAt: 0 },
       { id: 'trip', name: 'Trip', target: 800, targetDate: '2027-03-10', mustHit: true, priority: 2, createdAt: 1 },
-    ] as Goal[];
+    ] as unknown as Goal[];
     const f = forecastGoals({ goals, contributions: [], savingsPerCheck: 150, perCheckAt: (k) => (k % 2 ? 260 : 90), cap: Infinity, monthlyNeeds: 1800, payday: '2027-01-01', apy: 3.5 });
     const ready = f.byGoal.get('em')!.ready!;
     expect(ready).toBeTruthy();
     expect(f.series.find((p) => p.date === ready)!.balance).toBeGreaterThanOrEqual(5299);
+  });
+});
+
+const debt = (id: string, balance: number, apr: number, minPayment: number, more: Partial<Debt> = {}): Debt => ({
+  id,
+  name: id,
+  kind: 'card',
+  balance,
+  balanceDate: '2026-12-01',
+  apr,
+  minPayment,
+  createdAt: 0,
+  ...more,
+});
+
+describe('debt payoff', () => {
+  const list = [debt('Card', 1000, 24, 26), debt('Medical', 200, 0, 0, { kind: 'collections' })];
+  it('puts minimums first, then everything on the front of the line, and pays exactly what is owed', () => {
+    const p = debtPlan(list, [], { extraPerCheck: 50, order: 'small' }, '2027-01-08');
+    expect(p.order).toEqual(['Medical', 'Card']);
+    expect(p.checks[0]).toEqual({
+      payday: '2027-01-08',
+      direct: 62,
+      byDebt: [
+        { id: 'Card', amount: 12 },
+        { id: 'Medical', amount: 50 },
+      ],
+    });
+    expect(p.done.get('Medical')).toBe('2027-02-19');
+    const paid = p.checks.reduce((s, c) => s + c.direct, 0);
+    expect(paid).toBeCloseTo(p.total + p.interest, 1);
+    expect(p.checks.at(-1)!.direct).toBeLessThanOrEqual(62);
+    expect(debtPlan(list, [], { extraPerCheck: 50, order: 'rate' }, '2027-01-08').interest).toBeLessThan(p.interest);
+    expect(debtPlan(list, [], { extraPerCheck: 75, order: 'small' }, '2027-01-08').freeDate! < p.freeDate!).toBe(true);
+  });
+  it('never sets a minimum aside twice when it is already a bill', () => {
+    const p = debtPlan([{ ...list[0], billId: 'x' }], [], { extraPerCheck: 20, order: 'small' }, '2027-01-08');
+    expect(p.checks[0].direct).toBe(20);
+    expect(p.minimums).toBe(0);
+  });
+  it('says so when it would never be paid off, and handles payments, settlements and connected cards', () => {
+    expect(debtPlan([debt('Big', 10000, 29, 5)], [], { extraPerCheck: 0, order: 'small' }, '2027-01-08').freeDate).toBeNull();
+    expect(owedNow(debt('c', 900, 0, 0, { settleFor: 400, payments: [{ id: 'p', date: '2026-12-10', amount: 100 }] }), [])).toBe(300);
+    expect(owedNow(debt('c', 900, 0, 0, { accountId: 'a' }), [{ id: 'a', name: 'V', type: 'credit', balance: 512.5 }])).toBe(512.5);
+  });
+});
+
+describe('shared household', () => {
+  const h: SharedHousehold = { on: true, name: 'Sam', netPerCheck: 1500, frequency: 'biweekly', nextPayday: '2026-07-10', split: 'even', savingsPerCheck: 50 };
+  it('is invisible when off', () => {
+    expect(householdPlan({ ...h, on: false }, [rent()], 1500)).toBeNull();
+    expect(withPartner([rent()], null, null, '2026-07-01')).toEqual([rent()]);
+  });
+  it('splits the bills and every bill still gets paid from both paychecks', () => {
+    const p = householdPlan(h, [rent()], 1500)!;
+    expect(p.sharePct).toBe(50);
+    expect(p.theirBillsPerCheck).toBe(208); // 900 × 12 ÷ 26 ÷ 2, rounded up
+    expect(householdPlan({ ...h, split: 'income', netPerCheck: 500 }, [rent()], 1500)!.sharePct).toBe(25);
+    const all = withPartner([rent()], h, p, '2026-06-28');
+    const solo = steadyBillsPlan({ balance: 900, bills: [rent()], txns: [], today: '2026-06-28', paydays });
+    const both = steadyBillsPlan({ balance: 900, bills: all, txns: [], today: '2026-06-28', paydays });
+    expect(both.base).toBeLessThan(solo.base * 0.55);
+    // play a year forward with real deposits and withdrawals: the account never goes under
+    const l = billsLedger({ balance: 900, bills: all, txns: [], today: '2026-06-28', paydays, mode: 'even', perCheck: both.perCheck, steady: both });
+    expect(Math.min(...l.map((c) => c.after))).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('tight checks', () => {
+  const row = (payday: string, bills: number, names: string[] = []) => ({ payday, net: 1400, bills, essentials: 240, debt: 0, names });
+  it('finds the check and what the ones before it can hold back', () => {
+    const t = tightCheck([row('2027-01-08', 500), row('2027-01-22', 500), row('2027-01-29', 1160, ['Rent', 'Car Insurance'])], 10)!;
+    expect(t).toMatchObject({ payday: '2027-01-29', left: 0, need: 140, checks: 2, perCheck: 70, names: ['Rent', 'Car Insurance'] });
+    expect(tightCheck([row('a', 500), row('b', 600)], 10)).toBeNull();
+    expect(tightCheck([row('a', 1160), row('b', 1160)], 10)!.checks).toBe(0);
+  });
+});
+
+describe('why did this change', () => {
+  const snap = (o: Partial<Snapshot> = {}): Snapshot => ({
+    payday: 'p',
+    billsAmt: 650,
+    savings: 300,
+    net: 1400,
+    hours: 80,
+    paid: false,
+    debt: 0,
+    topUp: 0,
+    mode: 'even',
+    balance: 500,
+    accountName: 'USAA Bills',
+    bills: { u: { n: 'Utilities', amt: 130, day: 20, late: 0 } },
+    goals: {},
+    partner: 0,
+    prefs: '',
+    ...o,
+  });
+  it('names the bill that moved the number', () => {
+    const c = changesBetween(snap(), snap({ billsAmt: 660, bills: { u: { n: 'Utilities', amt: 150, day: 20, late: 0 } } }), '2027-01-01');
+    expect(changeLine(c[0])).toBe('Up $10 to $660: Utilities went from $130 to $150.');
+  });
+  it('explains pay and savings, and stays quiet when nothing really moved', () => {
+    const c = changesBetween(snap(), snap({ net: 1250, hours: 72, savings: 250 }), '2027-01-01');
+    expect(c.map(changeLine)).toEqual(['Down $150 to $1,250: your hours went from 80 to 72.', 'Down $50 to $250: take-home went from $1,400 to $1,250.']);
+    expect(changesBetween(snap(), snap({ balance: 200 }), '2027-01-01')).toEqual([]);
+    expect(changesBetween(snap(), snap({ payday: 'q', net: 1700, savings: 500 }), '2027-01-01')).toEqual([]);
+  });
+});
+
+describe('field notes, retirement and missed bills', () => {
+  const tx = (date: string, amount: number, category: string, merchant: string) =>
+    ({ id: date + merchant + amount, accountId: 'a', date, description: merchant, merchant, amount, category, importId: null, excluded: false, note: '' }) as Transaction;
+  it('has something every week, and dismissing one week does not hide the next', () => {
+    const txns = Array.from({ length: 60 }, (_, k) => tx(addDays('2026-12-24', -k), k === 6 ? -90 : -20, 'groceries', 'King Soopers'));
+    const at = (asOf: string) => regularNotes({ txns, bills: [rent()], goals: [], contributions: [], receipts: [], asOf, isPaid: () => false });
+    const a = at('2026-12-24');
+    expect(a.find((n) => n.id.startsWith('week:'))!.title).toBe('Last Week: $210, $70 More than Usual');
+    expect(a.length).toBeGreaterThanOrEqual(3);
+    expect(at('2026-12-31').some((n) => a.some((x) => x.id === n.id && x.when === 'week'))).toBe(false);
+  });
+  it('grows a typed-in retirement balance by each paycheck since', () => {
+    const r = { id: 'r', name: 'Roth', balance: 500, asOf: '2026-12-01', perCheck: 40, createdAt: 0 };
+    expect(retireNow([r], [], '2026-12-26', '2026-12-25')[0]).toMatchObject({ balance: 580, added: 80, live: false });
+    expect(retireNow([{ ...r, accountId: 'x' }], [{ id: 'x', name: 'R', type: 'retirement', balance: 612 }], '2026-12-26', '2026-12-25')[0].balance).toBe(612);
+  });
+  it('puts a bill you marked Not Paid back in the plan after its due date', () => {
+    const b = bill('Discord', 10, 24, { notPaidFor: '2026-12-24' });
+    expect(comingOut(b, '2026-12-28', '2027-01-10')).toEqual([{ due: '2026-12-24', date: '2026-12-28', overdue: true }]);
+    expect(comingOut({ ...b, notPaidFor: null }, '2026-12-28', '2027-01-10')).toEqual([]);
   });
 });

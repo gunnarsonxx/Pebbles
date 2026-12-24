@@ -33,16 +33,24 @@ import { analyzeGroceries, monthlyGroceryNeed, type GroceryStats } from '../core
 import { BUNDLED_GUIDELINES, checkGuidelines, isValidGuidelines, type GuidelineCheck, type GuidelinesFile } from '../core/guidelines';
 import { goalsAccount, interestNextMonth, reconcile, type Reconcile } from '../core/savingsAccount';
 import { paydayMoves, type Move } from '../core/moves';
-import { threePaycheckMonths } from '../core/budget';
+import { billsDueBetween, threePaycheckMonths } from '../core/budget';
 import { actualSplit } from '../core/actual';
 import { estimateReturn, type ReturnEstimate } from '../core/taxreturn';
 import type { DriveEntry, GasPrice, PantryItem, ShopItem, Staple } from '../core/types';
 import { paypalFundingAccount, paypalInFlight, withInFlight, type InFlight } from '../core/paypal';
 import { drivingStats, trustworthy, type DrivingStats } from '../core/driving';
 import { round2 } from '../core/money';
+import { regularNotes } from '../core/notes';
+import { debtPlan, type DebtPlan } from '../core/debt';
+import { CHECKS_A_YEAR, householdPlan, withPartner, type HouseholdPlan } from '../core/household';
+import { tightCheck, type TightCheck } from '../core/tight';
+import { retireNow, type RetireNow } from '../core/retire';
+import type { Change, Debt, DebtSettings } from '../core/types';
 import { dailyPayAdvances, type Advances } from '../core/dailypay';
 import { emergencyStatus, type EmergencyStatus } from '../core/emergency';
-import { billsAccount, billsLedger, coverage, spendingAccount, steadyBillsPlan, type Coverage, type SteadyPlan, type LedgerCycle } from '../core/coverage';
+import { billPaid, billsAccount, billsLedger, coverage, spendingAccount, steadyBillsPlan, type Coverage, type SteadyPlan, type LedgerCycle } from '../core/coverage';
+
+export const debtSettings = (s: Settings): DebtSettings => s.budget.debt ?? { extraPerCheck: 0, order: 'small' };
 
 export function useVersion(): number {
   return useSyncExternalStore(store.subscribe, store.getVersion);
@@ -56,6 +64,7 @@ export interface LookAheadPlan {
   net: number;
   bills: number;
   essentials: number;
+  debt: number;
   savings: number;
   personal: number;
 }
@@ -76,6 +85,16 @@ export interface AppData {
   rates: PayRate[];
   workdays: Map<ISODate, WorkDay>;
   bills: Bill[];
+  /** the bills your own checks cover: with a shared household, less what your partner puts in */
+  planBills: Bill[];
+  home: HouseholdPlan | null;
+  debtList: Debt[];
+  debts: DebtPlan | null;
+  tight: TightCheck | null;
+  retire: RetireNow[];
+  changes: Change[];
+  /** the most recent payday that has come */
+  lastPayday: string;
   goals: Goal[];
   contributions: Contribution[];
   txns: Transaction[];
@@ -293,10 +312,24 @@ export function computeData(version: number, today: ISODate): AppData {
   const bAcct = billsAccount(planAccounts, settings.budget.billsAccountId);
   const nextPayday = upPeriod.payday >= today ? upPeriod.payday : afterUpcoming.payday;
   const followingPayday = periodByIndex(settings.pay, upPeriod.index + (nextPayday === upPeriod.payday ? 1 : 2)).payday;
+  // a shared household: the partner's part of the bills comes into the Bills account on their paydays
+  const shared = settings.household.shared;
+  const home = householdPlan(shared, bills, upcoming.net);
+  const planBills = withPartner(bills, shared, home, today);
+  const theirSavings = home ? round2((home.theirSavingsPerCheck * CHECKS_A_YEAR[shared!.frequency]) / 26) : 0;
+  // debt: what each check puts toward it, until it's gone
+  const debtList = store.list('debts').sort((a, b) => a.createdAt - b.createdAt);
+  const debts = debtList.length ? debtPlan(debtList, accounts, debtSettings(settings), upPeriod.payday) : null;
+  const debtFor = (payday: string) => {
+    const c = debts?.checks.find((x) => x.payday === payday);
+    if (!debts || !c || c.direct <= 0) return null;
+    const min = Math.min(debts.minimums, c.direct);
+    return { min, extra: round2(c.direct - min) };
+  };
   const cov = coverage({
     billsAccount: bAcct,
     spendingAccount: spendingAccount(planAccounts, settings.budget.spendingAccountId, bAcct),
-    bills,
+    bills: planBills,
     txns,
     today,
     nextPayday,
@@ -311,13 +344,13 @@ export function computeData(version: number, today: ISODate): AppData {
   const steadyPaydays = Array.from({ length: 28 }, (_, k) => periodByIndex(settings.pay, nextIdx + k).payday);
   const steadyIf: AppData['steadyIf'] = (bs) =>
     settings.budget.billsAccountId && cov.bills && settings.budget.billsMode === 'even'
-      ? steadyBillsPlan({ balance: cov.bills.balance, bills: bs, txns, today, paydays: steadyPaydays, maxTopUp })
+      ? steadyBillsPlan({ balance: cov.bills.balance, bills: withPartner(bs, shared, home, today), txns, today, paydays: steadyPaydays, maxTopUp })
       : null;
   const steady =
     settings.budget.billsAccountId && cov.bills && settings.budget.billsMode === 'even'
       ? steadyBillsPlan({
           balance: cov.bills.balance,
-          bills,
+          bills: planBills,
           txns,
           today,
           paydays: steadyPaydays,
@@ -329,11 +362,11 @@ export function computeData(version: number, today: ISODate): AppData {
   const topUpFor = (payday: string) =>
     !settings.budget.billsAccountId || !cov.bills
       ? null
-      : steady && (payday === nextPayday || payday < today)
+      : steady && payday <= nextPayday
         ? steady.perCheck
         : payday === nextPayday
           ? cov.bills.topUp
-          : payday < today
+          : payday < nextPayday
             ? Math.ceil(cov.bills.shortNow / 5) * 5
             : null;
   // ONE plan for the next paycheck, used by every card: the recorded stub pay when there is one, else the estimate
@@ -345,13 +378,14 @@ export function computeData(version: number, today: ISODate): AppData {
     net: round2((upRecord?.actualNet ?? upcoming.net) - (advances?.taken ?? 0)),
     payday: upPeriod.payday,
     nextPayday: afterUpcoming.payday,
-    bills,
+    bills: planBills,
     essentials,
     goals,
     // money this check already put into goals doesn't change its own plan
     contributions: contributions.filter((c) => c.paycheckId !== upPeriod.start),
     savingsOverride: upRecord?.savingsOverride ?? null,
     billsTopUp: topUpFor(upPeriod.payday),
+    debt: debtFor(upPeriod.payday),
   });
 
   const balances = new Map(goals.map((g) => [g.id, goalBalance(g.id, contributions)]));
@@ -373,10 +407,10 @@ export function computeData(version: number, today: ISODate): AppData {
   const ot = overtimeDeductionEstimate(otPremiumYtd, annualized, settings, yrRules);
 
   const upcomingPaydays = Array.from({ length: 14 }, (_, k) => periodByIndex(settings.pay, upPeriod.index + k).payday);
-  const insights = generateInsights({
+  const notes = generateInsights({
     settings,
     txns,
-    bills,
+    bills: planBills,
     goals,
     contributions,
     market,
@@ -385,7 +419,7 @@ export function computeData(version: number, today: ISODate): AppData {
     upcomingPaydays,
     otPremiumYtd,
     otTaxSaved: ot.taxSaved,
-  }).filter((n) => !dismissed.has(n.id));
+  });
 
   // savings account (e.g. Marcus) and guidelines
   const gAcct = goalsAccount(accounts);
@@ -402,7 +436,7 @@ export function computeData(version: number, today: ISODate): AppData {
     retirementPerCheck,
     emergencyBalance: emergency ? (balances.get(emergency.id) ?? 0) : null,
     essentials,
-    bills,
+    bills: planBills,
   });
 
   // payday moves: the most recent payday (for ~10 days after it), else the next one
@@ -421,11 +455,14 @@ export function computeData(version: number, today: ISODate): AppData {
         net: mRecord?.actualNet ?? mEstimate.net,
         payday: mPeriod.payday,
         nextPayday: upPeriod.payday,
-        bills,
+        bills: planBills,
         essentials,
         goals,
         contributions: contributions.filter((c) => c.paycheckId !== mPeriod.start),
         savingsOverride: mRecord?.savingsOverride ?? null,
+        // the plan that check was given, so the steps match what the Plan tab said
+        billsTopUp: settings.budget.billsAccountId && cov.bills ? (mRecord?.split?.bills ?? topUpFor(mPeriod.payday)) : null,
+        debt: debtFor(upPeriod.payday),
       })
     : plan;
   const bonusMonth = threePaycheckMonths(Array.from({ length: 4 }, (_, k) => periodByIndex(settings.pay, mPeriod.index - 1 + k).payday)).includes(mPeriod.payday.slice(0, 7));
@@ -444,6 +481,7 @@ export function computeData(version: number, today: ISODate): AppData {
       billsAccountName: settings.budget.billsAccountId && cov.bills ? cov.bills.account.name : null,
       billsThrough: mPeriod.payday === nextPayday ? followingPayday : nextPayday,
       billsSteady: !!steady,
+      debts: (debts?.checks[0]?.byDebt ?? []).map((x) => ({ name: debtList.find((d) => d.id === x.id)?.name ?? 'debt', amount: x.amount })),
       sweep: (() => {
         const st = movesState.get(`${mPeriod.start}:sweep`);
         const from = cov.spending?.account.name;
@@ -480,7 +518,7 @@ export function computeData(version: number, today: ISODate): AppData {
       net,
       payday: period.payday,
       nextPayday: periodByIndex(settings.pay, index + 1).payday,
-      bills,
+      bills: planBills,
       essentials,
       goals,
       contributions: contributions.filter((c) => c.paycheckId !== period.start && c.date < period.payday),
@@ -494,6 +532,7 @@ export function computeData(version: number, today: ISODate): AppData {
           net,
           bills: s.bills,
           essentials: s.essentials,
+          debt: 0,
           savings: s.savings,
           personal: s.personal,
           available: round2(net - s.bills - s.essentials),
@@ -536,21 +575,22 @@ export function computeData(version: number, today: ISODate): AppData {
       net: round2(avgNet),
       payday: upPeriod.payday,
       nextPayday: afterUpcoming.payday,
-      bills,
+      bills: planBills,
       essentials,
       goals,
       contributions,
-      billsTopUp: round2((monthlyBillsTotal(bills) * 12) / 26),
+      billsTopUp: round2((monthlyBillsTotal(planBills) * 12) / 26),
+      debt: debtFor(upPeriod.payday),
     });
     return { perCheck: typical.savingsBase ?? typical.savings, basis: recent.length ? 'paychecks' : 'estimate', count: recent.length, avgNet: round2(avgNet) };
   })();
   // the emergency fund keeps stepping up (starter month, then the full fund) when it raises itself
-  const emNow = emergencyStatus(emergency, emergency ? (balances.get(emergency.id) ?? 0) : 0, monthlyBillsTotal(bills) + essentials.totalMonthly, settings.budget.emergencyMonths);
+  const emNow = emergencyStatus(emergency, emergency ? (balances.get(emergency.id) ?? 0) : 0, monthlyBillsTotal(planBills) + essentials.totalMonthly, settings.budget.emergencyMonths);
   const emFull = emNow?.levels.length ? emNow.levels[emNow.levels.length - 1].amount : null;
   const forecastGoalsList = (gs: Goal[]) => gs.map((g) => (g.isEmergency && g.autoTarget !== false && emFull && emFull > g.target ? { ...g, target: emFull } : g));
   const forecastOpts = {
     contributions,
-    monthlyNeeds: monthlyBillsTotal(bills) + essentials.totalMonthly,
+    monthlyNeeds: monthlyBillsTotal(planBills) + essentials.totalMonthly,
     payday: upPeriod.payday,
     apy: gAcct?.apy ?? null,
     startBalance: gAcct?.balance ?? undefined,
@@ -563,12 +603,12 @@ export function computeData(version: number, today: ISODate): AppData {
     const pds = Array.from({ length: 32 }, (_, k) => periodByIndex(settings.pay, nextIdx + k).payday);
     ledgerCache = billsLedger({
       balance: cov.bills.balance,
-      bills,
+      bills: planBills,
       txns,
       today,
       paydays: pds,
       mode: settings.budget.billsMode === 'even' ? 'even' : 'due_dates',
-      perCheck: steady?.perCheck ?? round2((monthlyBillsTotal(bills) * 12) / 26),
+      perCheck: steady?.perCheck ?? round2((monthlyBillsTotal(planBills) * 12) / 26),
       moveNow: Math.ceil(cov.bills.shortNow / 5) * 5,
       steady,
     });
@@ -599,8 +639,19 @@ export function computeData(version: number, today: ISODate): AppData {
       const l = ledger().find((c) => c.payday === p.payday) ?? null;
       const rec = paychecks.get(p.start);
       const net = level === 'average' ? avgNetAll : level === 'base' ? base80For(p) : (rec?.actualNet ?? estFor(p).net);
-      const pl = buildPlan({ settings, net, payday: p.payday, nextPayday: next, bills, essentials, goals: live, contributions: contribs, ...(l ? { billsTopUp: l.deposit } : {}) });
-      out.set(p.payday, { net: round2(net), bills: pl.bills, essentials: pl.essentials, savings: pl.savings, personal: pl.personal });
+      const pl = buildPlan({
+        settings,
+        net,
+        payday: p.payday,
+        nextPayday: next,
+        bills: planBills,
+        essentials,
+        goals: live,
+        contributions: contribs,
+        ...(l ? { billsTopUp: l.deposit } : {}),
+        debt: debtFor(p.payday),
+      });
+      out.set(p.payday, { net: round2(net), bills: pl.bills, essentials: pl.essentials, debt: pl.debt, savings: pl.savings, personal: pl.personal });
       for (const al of pl.allocations) bal.set(al.goalId, round2((bal.get(al.goalId) ?? 0) + al.amount));
     }
     simCache.set(level, out);
@@ -617,8 +668,8 @@ export function computeData(version: number, today: ISODate): AppData {
     const rec = paychecks.get(p.start);
     const future = p.payday >= upPeriod.payday;
     const planAt = (net: number): LookAheadPlan => {
-      const pl = buildPlan({ settings, net, payday: p.payday, nextPayday: next, bills, essentials, goals, contributions, ...(l ? { billsTopUp: l.deposit } : {}) });
-      return { net: round2(net), bills: pl.bills, essentials: pl.essentials, savings: pl.savings, personal: pl.personal };
+      const pl = buildPlan({ settings, net, payday: p.payday, nextPayday: next, bills: planBills, essentials, goals, contributions, ...(l ? { billsTopUp: l.deposit } : {}), debt: debtFor(p.payday) });
+      return { net: round2(net), bills: pl.bills, essentials: pl.essentials, debt: pl.debt, savings: pl.savings, personal: pl.personal };
     };
     let out: LookAheadCheck;
     if (future) {
@@ -630,7 +681,14 @@ export function computeData(version: number, today: ISODate): AppData {
       const projected = a
         ? (() => {
             const billsPaid = a.bills > 0 || a.source === 'you' ? a.bills : planned.bills;
-            return { net: round2(a.net), bills: round2(billsPaid), essentials: planned.essentials, savings: round2(a.savings), personal: round2(a.net - billsPaid - planned.essentials - a.savings) };
+            return {
+              net: round2(a.net),
+              bills: round2(billsPaid),
+              essentials: planned.essentials,
+              debt: 0,
+              savings: round2(a.savings),
+              personal: round2(a.net - billsPaid - planned.essentials - a.savings),
+            };
           })()
         : planned;
       out = { period: p, ledger: l, average: planAt(avgNetAll), base: planAt(base80For(p)), projected, received: !!rec?.received, actualFrom: a?.source ?? null };
@@ -657,12 +715,12 @@ export function computeData(version: number, today: ISODate): AppData {
     if (sfCache) return sfCache;
     const periods = Array.from({ length: 27 }, (_, k) => periodByIndex(settings.pay, upPeriod.index + k));
     const run = (level: 'average' | 'base' | 'projected') => {
-      const amounts = periods.map((pp) => checkPlans(pp)[level].savings);
+      const amounts = periods.map((pp) => round2(checkPlans(pp)[level].savings + theirSavings));
       const usual = round2(amounts.slice(1).reduce((t, x) => t + x, 0) / Math.max(1, amounts.length - 1));
       return forecastGoals({
         ...forecastOpts,
         goals: forecastGoalsList(goals),
-        ...(level === 'projected' ? { firstAllocations: plan.allocations, firstAmount: plan.savings } : {}),
+        ...(level === 'projected' ? { firstAllocations: plan.allocations, firstAmount: round2(plan.savings + theirSavings) } : {}),
         savingsPerCheck: usual,
         perCheckAt: (k: number) => amounts[k] ?? usual,
         cap: Number.POSITIVE_INFINITY,
@@ -675,7 +733,7 @@ export function computeData(version: number, today: ISODate): AppData {
   // the goal dates come from the same checks as the savings graph (each future check's own plan at your average pay),
   // so a goal can't say it's ready before the graph has the money. Past the year of planned checks, their average.
   const longRun = (gs: Goal[], extra: number) => {
-    const amounts = Array.from({ length: 27 }, (_, k) => checkPlans(periodByIndex(settings.pay, upPeriod.index + k)).average.savings);
+    const amounts = Array.from({ length: 27 }, (_, k) => checkPlans(periodByIndex(settings.pay, upPeriod.index + k)).average.savings + theirSavings);
     const usual = round2(amounts.slice(1).reduce((t, x) => t + x, 0) / Math.max(1, amounts.length - 1));
     return forecastGoals({
       ...forecastOpts,
@@ -688,6 +746,57 @@ export function computeData(version: number, today: ISODate): AppData {
   const forecast = longRun(goals, 0);
   const goalForecast = forecast.byGoal;
   const forecastWith: AppData['forecastWith'] = (gs, extra) => longRun(gs, extra).byGoal;
+
+  // the next few checks: one that won't leave much, found while there's time
+  const tight = tightCheck(
+    Array.from({ length: 7 }, (_, k) => {
+      const p = periodByIndex(settings.pay, upPeriod.index + k);
+      const c = checkPlans(p).projected;
+      const due = billsDueBetween(planBills, p.payday, periodByIndex(settings.pay, p.index + 1).payday).sort((a, b) => b.amount - a.amount);
+      return { payday: p.payday, net: c.net, bills: c.bills, essentials: c.essentials, debt: c.debt, names: due.slice(0, 2).map((x) => x.bill.name) };
+    }),
+    settings.budget.personalFloorPct,
+  );
+  const nextUp = goals
+    .filter((g) => !g.archived && !g.completedAt)
+    .map((g) => ({ name: g.name, date: goalForecast.get(g.id)?.ready ?? null }))
+    .filter((g): g is { name: string; date: string } => !!g.date && (balances.size > 0 || g.date > today))
+    .sort((x, y) => x.date.localeCompare(y.date))[0];
+  const thisMonth = today.slice(0, 7);
+  const insights = [
+    ...notes,
+    ...regularNotes({
+      txns,
+      bills: planBills,
+      goals,
+      contributions,
+      receipts,
+      asOf: today,
+      isPaid: (b, due) => billPaid(b, due, txns, today, bills),
+      nextGoal: nextUp ?? null,
+      tight,
+      debt: debts
+        ? {
+            total: debts.total,
+            freeDate: debts.freeDate,
+            paidThisMonth: round2(
+              debtList
+                .flatMap((d) => d.payments ?? [])
+                .filter((p) => p.date.startsWith(thisMonth))
+                .reduce((x, p) => x + p.amount, 0),
+            ),
+          }
+        : null,
+    }),
+  ]
+    .filter((n) => !dismissed.has(n.id))
+    .sort((x, y) => y.priority - x.priority);
+  const retire = retireNow(
+    store.list('retire').sort((a, b) => a.createdAt - b.createdAt),
+    accounts,
+    today,
+    prevPeriod.payday,
+  );
 
   // this year's paychecks: estimated vs paid vs saved, and a rough tax return from this year's stubs
   const payStats: AppData['payStats'] = (() => {
@@ -750,6 +859,14 @@ export function computeData(version: number, today: ISODate): AppData {
     rates,
     workdays,
     bills,
+    planBills,
+    home,
+    debtList,
+    debts,
+    tight,
+    retire,
+    changes: store.list('changes').sort((a, b) => b.date.localeCompare(a.date)),
+    lastPayday: prevPeriod.payday,
     goals,
     contributions,
     txns,
@@ -789,7 +906,7 @@ export function computeData(version: number, today: ISODate): AppData {
     driving,
     inFlight,
     paypalFrom,
-    emergency: emergencyStatus(emergency, emergency ? (balances.get(emergency.id) ?? 0) : 0, monthlyBillsTotal(bills) + essentials.totalMonthly, settings.budget.emergencyMonths),
+    emergency: emergencyStatus(emergency, emergency ? (balances.get(emergency.id) ?? 0) : 0, monthlyBillsTotal(planBills) + essentials.totalMonthly, settings.budget.emergencyMonths),
     pantry: store
       .list('pantry')
       .filter((p) => !p.archived)

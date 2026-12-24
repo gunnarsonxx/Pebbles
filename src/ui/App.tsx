@@ -13,7 +13,7 @@ import { GroceriesScreen } from './screens/Groceries';
 import { SettingsScreen, SETTINGS_SECTIONS } from './screens/Settings';
 import { Onboarding } from './screens/Onboarding';
 import { Tour } from './Tour';
-import { onCarAction, syncCarDay } from '../platform/car';
+import { onCarAction, syncCarLog } from '../platform/car';
 import { openCarLog } from './DrivingCard';
 import { onBack, pairEvents } from '../platform/native';
 import { useToast } from './components';
@@ -36,7 +36,7 @@ const TABS: { id: Tab; label: string; icon: typeof House }[] = [
   { id: 'home', label: 'Home', icon: House },
   { id: 'paycheck', label: 'Pay', icon: CalendarDays },
   { id: 'budget', label: 'Budget', icon: PieChart },
-  { id: 'groceries', label: 'Groceries', icon: ShoppingBasket },
+  { id: 'groceries', label: 'Essentials', icon: ShoppingBasket },
   { id: 'savings', label: 'Savings', icon: Gem },
 ];
 
@@ -44,7 +44,7 @@ const TITLES: Record<Tab, string> = {
   home: 'Pebbles',
   paycheck: 'Paycheck',
   budget: 'Budget',
-  groceries: 'Groceries',
+  groceries: 'Groceries & Gas',
   savings: 'Savings',
   settings: 'Settings',
 };
@@ -133,9 +133,9 @@ export function App() {
       }),
     [],
   );
-  // the reminder stays quiet on days you've already logged
-  const loggedToday = data.drives.some((d) => d.date === data.today);
-  useEffect(() => syncCarDay(loggedToday ? data.today : null), [loggedToday, data.today]);
+  // the reminder stays quiet right after you've logged
+  const lastLog = data.drives.reduce((m, d) => Math.max(m, d.at ?? 0), 0);
+  useEffect(() => syncCarLog(lastLog || null), [lastLog]);
 
   const go: GoTo = (to, sub) => {
     const [t, s2] = to in ALIASES ? ALIASES[to as Alias] : [to as Tab, sub];

@@ -45,7 +45,7 @@ export function CarReminderSheet({ onClose }: { onClose: () => void }) {
     <Sheet title="Car Reminder" onClose={onClose}>
       <div className="col gap-l">
         <p className="small ink2" style={{ margin: 0 }}>
-          When you get in the car, Pebbles sends “In the car? Log your odometer.” Tap it to open the log. At most once a day, and not on days you’ve already logged.
+          When you get in the car, Pebbles sends “In the car? Log your odometer.” Tap it to open the log. It comes each time you get in, at most once an hour.
         </p>
         {err && <p className="small warn">{err}</p>}
         {st && !perms && (
@@ -78,36 +78,39 @@ export function CarReminderSheet({ onClose }: { onClose: () => void }) {
                 })}
               </div>
             </div>
-            <ToggleRow
-              title="Also When Android Auto Starts"
-              hint="Android only tells other apps that Android Auto started through Notification Access. Pebbles only checks which app posted, nothing else."
-              on={st.auto}
-              onChange={(v) =>
-                void save({ auto: v }).then(() => {
-                  if (v && !st.autoAccess) void car.openAutoAccess();
-                })
-              }
-            />
-            {st.auto && !st.autoAccess && (
+            <ToggleRow title="Also When Android Auto Starts" hint="Can take up to a minute or two after you plug in or connect" on={st.auto} onChange={(v) => void save({ auto: v })} />
+            {!st.canShow && (
               <p className="small warn" style={{ margin: 0 }}>
-                Turn on Notification Access for Pebbles, then come back.{' '}
-                <button className="link-btn small" onClick={() => void car.openAutoAccess()}>
-                  Open Settings
-                </button>
+                Notifications are blocked for Pebbles, so the reminder can’t show. Tap App Settings → Notifications to turn them on.
               </p>
             )}
+            {!st.unrestricted && (
+              <p className="small ink2" style={{ margin: 0 }}>
+                Samsung and some other phones put apps to sleep, which can stop the reminder. In App Settings → Battery, choose <b>Unrestricted</b>.
+              </p>
+            )}
+            <div className="small muted">
+              {st.lastEventAt
+                ? `Last seen ${new Date(st.lastEventAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}: ${st.lastEvent}`
+                : 'Your car hasn’t been seen yet.'}
+            </div>
             {st.enabled && !st.devices.length && !st.auto && <p className="small warn">Pick your car above (or turn on Android Auto) so Pebbles knows when you’re in it.</p>}
-            <button
-              className="btn small"
-              onClick={() =>
-                void car
-                  .test()
-                  .then(() => toast('Sent. Check your notifications.'))
-                  .catch(() => {})
-              }
-            >
-              <Bell /> Send a Test
-            </button>
+            <div className="row wrap" style={{ gap: 8 }}>
+              <button
+                className="btn small"
+                onClick={() =>
+                  void car
+                    .test()
+                    .then((r) => toast(r.sent ? 'Sent. It should pop up now.' : 'Notifications are blocked for Pebbles.'))
+                    .catch(() => {})
+                }
+              >
+                <Bell /> Send a Test
+              </button>
+              <button className="btn small" onClick={() => void car.openAppSettings()}>
+                App Settings
+              </button>
+            </div>
           </>
         )}
       </div>

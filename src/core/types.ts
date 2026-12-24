@@ -79,6 +79,7 @@ export interface HouseholdSettings {
   vehicleMpg: number | null;
   milesPerMonth: number | null;
   otherEssentialsMonthly: number; // toiletries, pet food, etc.
+  shared?: SharedHousehold | null;
 }
 
 export interface BudgetSettings {
@@ -93,6 +94,7 @@ export interface BudgetSettings {
   billsAccountId?: string | null; // the account that holds bill money only
   /** a Bills account top-up in progress: kept as is while it still pays every bill on time, so the amount doesn't wobble */
   billsTopUp?: { from: string; base: number; perCheck: number; checks: number } | null;
+  debt?: DebtSettings; // how much each check puts toward debt, and in what order
   maxTopUp?: number | null; // the most a buffer top-up may add to one check (default: 10% of take-home)
   spendingAccountId?: string | null; // the account for everything else
   paypalFromAccountId?: string | null; // the bank account PayPal pulls from ('paypal-balance' = PayPal's own balance)
@@ -208,7 +210,7 @@ export interface PaycheckRecord {
 export interface Account {
   id: string;
   name: string;
-  type: 'checking' | 'savings' | 'credit' | 'other';
+  type: 'checking' | 'savings' | 'credit' | 'other' | 'retirement';
   institution?: string;
   mask?: string;
   balance?: number | null; // current balance, when known
@@ -227,6 +229,7 @@ export interface BankLink {
   institution: string;
   institutionId: string;
   accessToken: string;
+  kind?: 'retirement'; // balances only: a retirement provider has no spending to read
   cursor: string | null;
   createdAt: number;
   lastSync: number | null;
@@ -534,7 +537,64 @@ export interface Meta {
   value: unknown;
 }
 
+/** Money you owe and want gone. */
+export interface Debt {
+  id: string;
+  name: string;
+  kind: 'card' | 'loan' | 'collections' | 'other';
+  balance: number; // what you owed on balanceDate
+  balanceDate: ISODate;
+  apr: number; // yearly rate; collections usually 0
+  minPayment: number; // a month
+  settleFor?: number | null; // collections: the amount they agreed to take
+  billId?: string | null; // its minimum is already one of your Bills
+  accountId?: string | null; // a connected card: its balance keeps itself up to date
+  payments?: { id: string; date: ISODate; amount: number }[];
+  createdAt: number;
+}
+export interface DebtSettings {
+  extraPerCheck: number; // on top of the minimums
+  order: 'small' | 'rate'; // smallest balance first, or highest rate first
+}
+
+/** A retirement account (Roth IRA, 401(k)…). */
+export interface RetireAccount {
+  id: string;
+  name: string;
+  balance: number;
+  asOf: ISODate;
+  perCheck: number; // what each paycheck puts in
+  accountId?: string | null; // connected through Plaid
+  createdAt: number;
+}
+
+/** Two paychecks, one set of bills and goals. Off unless you turn it on. */
+export interface SharedHousehold {
+  on: boolean;
+  name: string;
+  netPerCheck: number;
+  frequency: 'weekly' | 'biweekly' | 'monthly';
+  nextPayday: ISODate;
+  split: 'income' | 'even' | 'custom'; // how the bills are shared
+  customPct?: number | null; // their part, for 'custom'
+  savingsPerCheck: number; // what they put into the shared goals
+}
+
+/** A number that moved, and why. */
+export interface Change {
+  id: string;
+  key: 'bills' | 'savings' | 'pay';
+  date: ISODate;
+  payday: ISODate;
+  from: number;
+  to: number;
+  reasons: string[];
+}
+
 export interface CollectionMap {
+  debts: Debt;
+  retire: RetireAccount;
+  changes: Change;
   settings: Settings;
   rates: PayRate;
   workdays: WorkDay;
@@ -599,6 +659,9 @@ export const COLLECTIONS: CollectionName[] = [
   'mealplan',
   'drives',
   'barcodes',
+  'debts',
+  'retire',
+  'changes',
 ];
 
 /** A record as stored and synced. */

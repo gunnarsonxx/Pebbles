@@ -8,6 +8,21 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: 13,
+    date: '2026-12-24',
+    title: 'Build 100: a big one',
+    items: [
+      'Savings → Debt: add cards, loans and collections, see when each is gone, and have every check set the payments aside.',
+      'The savings graph shows amounts now: slide your finger across it, or use the arrows. Goal dates and the graph use the same math.',
+      'When your bills, savings or take-home number moves, one line says why. Tap it for earlier changes.',
+      'Send rent a few days after it’s due? Set it on the rent bill, and the top-up follows.',
+      'A Payday Bill Check on Home, a warning when a coming check will be tight, and fresh Field Notes every week.',
+      'Savings → Retirement: keep your Roth IRA or other retirement accounts in Pebbles.',
+      'Two paychecks in the house? Settings → Budget → Shared Household (off unless you turn it on).',
+      'Simpler Home, Pay, Plan, Bills, Spending and Accounts pages. Statement import moved to Settings → Connections. Recipes and meals are gone.',
+    ],
+  },
+  {
     id: 12,
     date: '2026-12-24',
     title: 'A different amount for just one bill',

@@ -10,6 +10,7 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.PowerManager;
 import android.provider.Settings;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -95,6 +96,11 @@ public class CarReminderPlugin extends Plugin {
         o.put("bluetooth", bluetoothOk());
         o.put("notifications", notificationsOk());
         o.put("autoAccess", listenerOn());
+        o.put("canShow", CarReminder.canShow(getContext()));
+        o.put("lastEvent", p.getString("lastEvent", null));
+        o.put("lastEventAt", p.getLong("lastEventAt", 0));
+        PowerManager pm = (PowerManager) getContext().getSystemService(Context.POWER_SERVICE);
+        o.put("unrestricted", Build.VERSION.SDK_INT < 23 || (pm != null && pm.isIgnoringBatteryOptimizations(getContext().getPackageName())));
         call.resolve(o);
     }
 
@@ -159,7 +165,10 @@ public class CarReminderPlugin extends Plugin {
             }
             e.putStringSet("devices", set);
         }
-        if (call.hasOption("loggedDay")) e.putString("loggedDay", call.getString("loggedDay", ""));
+        if (call.hasOption("loggedAt")) {
+            Double at = call.getDouble("loggedAt");
+            e.putLong("loggedAt", at != null ? at.longValue() : 0);
+        }
         e.apply();
         call.resolve();
     }
@@ -185,10 +194,20 @@ public class CarReminderPlugin extends Plugin {
         call.resolve();
     }
 
+    /** Android's page for Pebbles, where Battery can be set to Unrestricted and notifications turned on. */
+    @PluginMethod
+    public void openAppSettings(PluginCall call) {
+        Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.fromParts("package", getContext().getPackageName(), null));
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        getContext().startActivity(i);
+        call.resolve();
+    }
+
     /** Send the reminder now, to see what it looks like. */
     @PluginMethod
     public void test(PluginCall call) {
-        CarReminder.post(getContext());
-        call.resolve();
+        JSObject o = new JSObject();
+        o.put("sent", CarReminder.post(getContext()));
+        call.resolve(o);
     }
 }

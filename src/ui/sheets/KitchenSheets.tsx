@@ -402,24 +402,20 @@ export function StapleGotSheet({ data, staple, options, onClose }: { data: AppDa
 }
 
 /** One picker row: the plain name (editable), the store's full name and price, staple star, and how much is left. */
-export function PickRow({
-  pick,
-  sub,
-  inPantry,
-  onChange,
-}: {
-  pick: KitchenPick;
-  sub?: string;
-  inPantry?: string | null;
-  onChange: (patch: Partial<KitchenPick>) => void;
-}) {
+export function PickRow({ pick, sub, inPantry, onChange }: { pick: KitchenPick; sub?: string; inPantry?: string | null; onChange: (patch: Partial<KitchenPick>) => void }) {
   const bought = (pick.item.pack ?? 1) * Math.max(1, pick.item.qty || 1);
   const each = pick.item.price > 0 ? pick.item.price / Math.max(1, pick.item.qty || 1) : null;
   return (
     <div className="list-item" style={{ flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
       <div className="grow" style={{ minWidth: 170 }}>
         <div className="row" style={{ gap: 6, alignItems: 'center' }}>
-          <button className={`staple-star${pick.always ? ' on' : ''}`} aria-pressed={pick.always} aria-label={`${pick.item.name} is a staple`} title="Staple: something you always get" onClick={() => onChange({ always: !pick.always })}>
+          <button
+            className={`staple-star${pick.always ? ' on' : ''}`}
+            aria-pressed={pick.always}
+            aria-label={`${pick.item.name} is a staple`}
+            title="Staple: something you always get"
+            onClick={() => onChange({ always: !pick.always })}
+          >
             {pick.always ? '★' : '☆'}
           </button>
           <input
@@ -519,8 +515,8 @@ export function PastItemsSheet({ data, onClose, receiptId }: { data: AppData; on
     >
       <div className="col gap-l">
         <p className="small ink2" style={{ margin: 0 }}>
-          Set how much is left of anything you still have, and ★ the ones you always get. Under each name is the store’s full name and price, so you can tell similar things apart; rename any
-          of them. Anything you leave at Gone stays off.
+          Set how much is left of anything you still have, and ★ the ones you always get. Under each name is the store’s full name and price, so you can tell similar things apart; rename any of them.
+          Anything you leave at Gone stays off.
         </p>
         <select className="input" value={which} onChange={(e) => setWhich(e.target.value)} aria-label="Which receipt">
           <option value="all">All receipts, newest first ({receipts.length})</option>

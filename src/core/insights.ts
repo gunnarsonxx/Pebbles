@@ -18,6 +18,7 @@ export interface Insight {
   body: string;
   monthlyImpact: number; // money you could free up per month
   priority: number; // higher shows first
+  when?: 'week' | 'ahead' | 'month'; // where it goes in Field Notes (month if not set)
 }
 
 export interface InsightInput {
@@ -455,7 +456,8 @@ export function generateInsights(i: InsightInput): Insight[] {
     });
   }
 
-  return out.sort((a, b) => b.priority - a.priority);
+  // dismissing one hides it for this month, not for good: next month's numbers are news again
+  return out.map((n) => (n.id === 'import-first' || n.id.startsWith('triple-') ? n : { ...n, id: `${n.id}:${current}` })).sort((a, b) => b.priority - a.priority);
 }
 
 function countIn(txns: Transaction[], months: string[], cat: string): number {

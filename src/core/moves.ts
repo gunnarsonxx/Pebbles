@@ -7,7 +7,7 @@ import type { Period } from './pay';
 import { round2, usd } from './money';
 import type { Goal, ISODate, MoveState, Transaction } from './types';
 
-export type MoveKey = 'save' | 'bills' | 'essentials' | 'spend' | 'bonus' | 'sweep';
+export type MoveKey = 'save' | 'bills' | 'debt' | 'essentials' | 'spend' | 'bonus' | 'sweep';
 
 export interface Move {
   key: MoveKey;
@@ -33,6 +33,7 @@ export function paydayMoves(opts: {
   billsAccountName?: string | null; // a bills-only account you top up from each check
   billsThrough?: ISODate; // the top-up covers bills due before this payday
   billsSteady?: boolean; // the same amount every check
+  debts?: { name: string; amount: number }[]; // this check's debt payments
   sweep?: { amount: number; from: string } | null; // last check's money you didn't spend, to save
 }): Move[] {
   const { period, plan, goals, savingsName, states, bonusMonth } = opts;
@@ -95,6 +96,18 @@ export function paydayMoves(opts: {
       checkable: false,
       done: false,
       auto: false,
+    });
+  }
+  if (plan.debt > 0.5) {
+    const to = opts.debts ?? [];
+    moves.push({
+      key: 'debt',
+      title: to.length === 1 ? `Pay ${usd(plan.debt, Number.isInteger(plan.debt))} to ${to[0].name}` : `Pay ${usd(plan.debt, Number.isInteger(plan.debt))} Toward Debt`,
+      detail: to.length > 1 ? to.map((x) => `${x.name} ${usd(x.amount, Number.isInteger(x.amount))}`).join(' · ') : 'Checking this off takes it off what you owe.',
+      amount: plan.debt,
+      checkable: true,
+      done: !!st('debt')?.done,
+      auto: !!st('debt')?.auto,
     });
   }
   // whole dollars that add up: keep = groceries/gas + the rest

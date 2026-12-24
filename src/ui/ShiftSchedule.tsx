@@ -37,18 +37,18 @@ export function ShiftSchedule({ pay, onChange }: { pay: PaySettings; onChange: (
             <NumberInput value={pay.breakMinutes} onChange={(v) => update({ ...pay, breakMinutes: Math.max(0, Math.round(v ?? 0)) })} suffix="min" />
           </Field>
           <Field label="Break Is Usually">
-              <Segmented
-                value={pay.breakAfterMidnight ? 'after' : 'before'}
-                options={[
-                  { value: 'before', label: 'Before Midnight' },
-                  { value: 'after', label: 'After Midnight' },
-                ]}
-                onChange={(v) => update({ ...pay, breakAfterMidnight: v === 'after' })}
-              />
+            <Segmented
+              value={pay.breakAfterMidnight ? 'after' : 'before'}
+              options={[
+                { value: 'before', label: 'Before Midnight' },
+                { value: 'after', label: 'After Midnight' },
+              ]}
+              onChange={(v) => update({ ...pay, breakAfterMidnight: v === 'after' })}
+            />
           </Field>
           <p className="small ink2">
-            Each shift pays {num(sp.pre + sp.post)} h: <strong>{num(sp.pre)} h</strong> on the night it starts and <strong>{num(sp.post)} h</strong> the next day. Pebbles counts them on those days, the way
-            payroll does, so a Saturday-night shift is split between pay periods.
+            Each shift pays {num(sp.pre + sp.post)} h: <strong>{num(sp.pre)} h</strong> on the night it starts and <strong>{num(sp.post)} h</strong> the next day. Pebbles counts them on those days,
+            the way payroll does, so a Saturday-night shift is split between pay periods.
           </p>
         </>
       ) : (
@@ -56,10 +56,7 @@ export function ShiftSchedule({ pay, onChange }: { pay: PaySettings; onChange: (
           <NumberInput value={pay.hoursPerDay} onChange={(v) => update({ ...pay, hoursPerDay: v ?? 8 })} suffix="h" />
         </Field>
       )}
-      <Field
-        label={overnight ? 'Nights Your Shift Starts' : 'Days You Normally Work'}
-        hint={`${num(perCheck)} hours per paycheck = ${usd(perCheck * pay.baseRate)} base pay`}
-      >
+      <Field label={overnight ? 'Nights Your Shift Starts' : 'Days You Normally Work'} hint={`${num(perCheck)} hours per paycheck = ${usd(perCheck * pay.baseRate)} base pay`}>
         <div className="row wrap" style={{ gap: 6 }}>
           {[0, 1, 2, 3, 4, 5, 6].map((d) => (
             <button

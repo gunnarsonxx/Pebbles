@@ -248,7 +248,7 @@ describe('budget', () => {
       otTaxSaved: 0,
     });
     expect(notes.map((n) => n.id)).toContain('import-first');
-    expect(notes.map((n) => n.id)).toContain('emergency-start');
+    expect(notes.map((n) => n.id)).toContainEqual(expect.stringMatching(/^emergency-start/));
     expect(notes.map((n) => n.id)).toContain('triple-2027-01');
   });
 });

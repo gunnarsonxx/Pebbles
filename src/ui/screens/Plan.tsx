@@ -7,6 +7,9 @@ import { CategoryIcon, GemIcon } from '../components';
 import { CoverageCard, PastPlanCard } from '../AutopilotCards';
 import { useState } from 'react';
 import { RoommateCard } from '../RoommateCard';
+import { HouseholdCard } from '../HouseholdCard';
+import { WhyLine } from '../WhyLine';
+import { TightCard } from '../TightCard';
 import { periodByIndex } from '../../core/pay';
 import { monthlyBillsTotal } from '../../core/budget';
 import { detectRecurring } from '../../core/analytics';
@@ -20,7 +23,7 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
   const [ahead, setAhead] = useState(false); // the next paycheck's stretch, opened
   const { plan, essentials, upcoming } = data;
   const recurring = detectRecurring(data.txns, data.bills, data.today).slice(0, 6);
-  const monthly = monthlyBillsTotal(data.bills);
+  const monthly = monthlyBillsTotal(data.planBills);
   const override = data.paychecks.get(upcoming.period.start)?.savingsOverride ?? null;
 
   if (back > 0)
@@ -67,6 +70,7 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
             hint: `${usd(plan.essentials, true)} groceries, gas & basics · ${usd(Math.max(0, plan.personal), true)} to enjoy (${usd(plan.personalPerDay)}/day)`,
           },
           { key: 'save', label: 'Savings', value: plan.savings, color: 'var(--jade)', hint: `${pebbles(plan.savings)} pebbles · ${Math.round(plan.savingsRate * 100)}%` },
+          ...(plan.debt > 0 ? [{ key: 'debt', label: 'Debt', value: plan.debt, color: 'var(--spend)' }] : []),
         ]}
       />
       {plan.available > 0 && (
@@ -103,6 +107,7 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
           {n}
         </p>
       ))}
+      <WhyLine data={data} only={['bills', 'savings']} />
       {plan.allocations.length > 0 && (
         <div className="mt">
           <div className="eyebrow" style={{ marginBottom: 4 }}>
@@ -131,6 +136,8 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
         <>
           <CoverageCard data={data} />
           <RoommateCard data={data} />
+          <HouseholdCard data={data} />
+          <TightCard data={data} />
           <div className="mt" />
           {planCard}
         </>
@@ -138,6 +145,8 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
         <>
           <CoverageCard data={data} part="now" />
           <RoommateCard data={data} />
+          <HouseholdCard data={data} />
+          <TightCard data={data} />
           <button className="link-btn small mt" onClick={() => setBack(1)}>
             See the Plan for Your {fmtShort(lastPayday)} Paycheck
           </button>

@@ -24,9 +24,7 @@ export function UpdateCard() {
           <div className="strong">
             {release?.name} is ready{release?.publishedAt ? ` (${fmtLong(release.publishedAt.slice(0, 10))})` : ''}
           </div>
-          {u.status === 'needs-permission' && (
-            <p className="small ink2">Android asked you to allow Pebbles to install updates. Turn on “Allow from this source”, come back, and tap Update again.</p>
-          )}
+          {u.status === 'needs-permission' && <p className="small ink2">Android asked you to allow Pebbles to install updates. Turn on “Allow from this source”, come back, and tap Update again.</p>}
           <button className="btn primary" style={{ alignSelf: 'flex-start' }} disabled={u.status === 'downloading'} onClick={() => release && void installUpdate(release)}>
             <Download /> {u.status === 'downloading' ? 'Downloading…' : 'Update Pebbles'}
           </button>
@@ -40,13 +38,7 @@ export function UpdateCard() {
         </div>
       ) : (
         <div className="col">
-          <p className="small ink2">
-            {u.status === 'none'
-              ? 'You have the latest version.'
-              : u.status === 'error'
-                ? `Couldn’t check: ${u.message}`
-                : 'Pebbles checks for new versions once a day.'}
-          </p>
+          <p className="small ink2">{u.status === 'none' ? 'You have the latest version.' : u.status === 'error' ? `Couldn’t check: ${u.message}` : 'Pebbles checks for new versions once a day.'}</p>
           <button className="btn small" style={{ alignSelf: 'flex-start' }} disabled={u.status === 'checking'} onClick={() => void checkForUpdate()}>
             <RefreshCw className={u.status === 'checking' ? 'spin' : ''} /> {u.status === 'checking' ? 'Checking…' : 'Check for Updates'}
           </button>

@@ -27,7 +27,11 @@ export function InsightList({ items, limit, dismissable = true }: { items: Insig
             <div className="grow">
               <div className="tiny muted strong" style={{ textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 {k.label}
-                {n.monthlyImpact > 1 && <span className="badge good" style={{ marginLeft: 8, textTransform: 'none', letterSpacing: 0 }}>≈ {usd(n.monthlyImpact, true)}/mo</span>}
+                {n.monthlyImpact > 1 && (
+                  <span className="badge good" style={{ marginLeft: 8, textTransform: 'none', letterSpacing: 0 }}>
+                    ≈ {usd(n.monthlyImpact, true)}/mo
+                  </span>
+                )}
               </div>
               <div className="strong" style={{ margin: '2px 0 3px' }}>
                 {n.title}

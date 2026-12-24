@@ -24,7 +24,7 @@ async function holdGoalsIn(id: string | null) {
 export function SavingsPick({ data }: { data: AppData }) {
   const toast = useToast();
   const current = data.goalsAccount;
-  const choices = data.accounts.filter((a) => a.type !== 'credit');
+  const choices = data.accounts.filter((a) => a.type !== 'credit' && a.type !== 'retirement');
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const [bank, setBank] = useState('');

@@ -8,7 +8,11 @@ export interface CarStatus {
   devices: string[]; // Bluetooth addresses of your car(s)
   bluetooth: boolean; // Nearby devices permission
   notifications: boolean; // notification permission
-  autoAccess: boolean; // Notification Access on (needed to notice Android Auto)
+  autoAccess: boolean; // Notification Access on (optional)
+  canShow: boolean; // notifications aren't blocked for Pebbles
+  unrestricted: boolean; // Android won't put Pebbles to sleep
+  lastEvent?: string | null; // the last time your car was seen, and what Pebbles did
+  lastEventAt?: number;
 }
 export interface PairedDevice {
   address: string;
@@ -19,9 +23,9 @@ interface CarPlugin {
   status(): Promise<CarStatus>;
   askPermissions(): Promise<CarStatus>;
   pairedDevices(): Promise<{ devices: PairedDevice[] }>;
-  configure(o: { enabled?: boolean; auto?: boolean; devices?: string[]; loggedDay?: string }): Promise<void>;
-  openAutoAccess(): Promise<void>;
-  test(): Promise<void>;
+  configure(o: { enabled?: boolean; auto?: boolean; devices?: string[]; loggedAt?: number }): Promise<void>;
+  openAppSettings(): Promise<void>;
+  test(): Promise<{ sent: boolean }>;
   takeAction(): Promise<{ action: string | null }>;
   addListener(event: 'action', fn: (e: { action: string | null }) => void): Promise<{ remove: () => void }>;
 }
@@ -48,8 +52,8 @@ export function onCarAction(open: (action: string) => void): () => void {
   return () => off?.();
 }
 
-/** Keep the reminder quiet on days you've already logged. */
-export function syncCarDay(loggedDay: string | null): void {
+/** Keep the reminder quiet right after you've logged. */
+export function syncCarLog(loggedAt: number | null): void {
   if (!carSupported) return;
-  void Native.configure({ loggedDay: loggedDay ?? '' }).catch(() => {});
+  void Native.configure({ loggedAt: loggedAt ?? 0 }).catch(() => {});
 }

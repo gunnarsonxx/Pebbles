@@ -10,7 +10,9 @@ import { emergencyGoalUpdate } from '../core/emergency';
 import { looksVariable } from '../core/billPrompt';
 import { baseName, cleanItemName, fullName, plainNameFor } from '../core/groceries';
 import { balanceBefore, knownTotal, paypalPurchases, type BalancePoint } from '../core/paypal';
-import { computeData, effectiveRules } from './useData';
+import { computeData, effectiveRules, type AppData } from './useData';
+import { changesBetween, type Snapshot } from '../core/why';
+import { yourAmount } from '../core/budget';
 import { today } from '../core/dates';
 import { dedupePaypal, refundAndPayLaterNotes } from '../core/paypal';
 import { findPaycheckDeposit, findSavingsTransfer, moveId, type MoveKey } from '../core/moves';
@@ -20,6 +22,28 @@ import { periodByIndex, periodContaining } from '../core/pay';
 import type { Allocation, PaycheckPlan } from '../core/budget';
 import type { Period } from '../core/pay';
 import type { Contribution, PaycheckRecord } from '../core/types';
+
+function snapshotOf(d: AppData): Snapshot {
+  const b = d.settings.budget;
+  const rec = d.paychecks.get(d.upcoming.period.start);
+  return {
+    payday: d.upcoming.period.payday,
+    billsAmt: d.plan.bills,
+    savings: d.plan.savings,
+    net: d.plan.net,
+    hours: d.upcoming.gross.workedHours + d.upcoming.gross.leaveHours,
+    paid: rec?.actualNet != null,
+    debt: d.plan.debt,
+    topUp: d.coverage.bills?.steady?.catchUp?.perCheck ?? 0,
+    mode: b.billsAccountId && b.billsMode === 'even' ? 'even' : 'due',
+    balance: d.coverage.bills?.balance ?? null,
+    accountName: d.coverage.bills?.account.name ?? 'the Bills account',
+    bills: Object.fromEntries(d.bills.filter((x) => x.active).map((x) => [x.id, { n: x.name, amt: yourAmount(x), day: x.dueDay, late: x.sendDaysLate ?? 0 }])),
+    goals: Object.fromEntries(d.goals.filter((g) => !g.archived && !g.completedAt).map((g) => [g.id, { n: g.name, t: g.target, d: g.targetDate, b: g.boost ?? 0 }])),
+    partner: d.home?.theirBillsPerCheck ?? 0,
+    prefs: [b.savingsTargetPct, b.minSavingsPct, b.wantsMaxPct, b.personalFloorPct, b.roundTo, rec?.savingsOverride ?? ''].join(','),
+  };
+}
 
 export function paycheckContributions(period: Period, allocations: Allocation[], date: string): Contribution[] {
   return allocations
@@ -61,6 +85,19 @@ export async function setMove(period: Period, plan: PaycheckPlan, key: MoveKey, 
             kind: 'deposit' as const,
           })),
       );
+    return;
+  }
+  if (key === 'debt') {
+    // what you paid comes off each debt (a connected card's balance updates itself)
+    const d = computeData(store.version, today());
+    const id = `chk|${period.start}`;
+    const parts = d.debts?.checks[0]?.byDebt ?? [];
+    for (const x of store.list('debts')) {
+      const rest = (x.payments ?? []).filter((p) => p.id !== id);
+      const part = done ? parts.find((p) => p.id === x.id) : undefined;
+      const payments = part && !x.accountId ? [...rest, { id, date: today(), amount: part.amount }] : rest;
+      if (JSON.stringify(payments) !== JSON.stringify(x.payments ?? [])) await store.put('debts', { ...x, payments });
+    }
     return;
   }
   if (key !== 'save' && key !== 'bonus') return;
@@ -359,6 +396,25 @@ export async function runAutopilot(): Promise<void> {
       if (!saveState?.done && m.plan.savings > 0) {
         const transfer = findSavingsTransfer(d.txns, m.period.payday, m.plan.savings, acct?.id ?? null);
         if (transfer) await setMove(m.period, m.plan, 'save', true, true, acct?.source === 'plaid' || transfer.accountId === acct?.id);
+      }
+    }
+
+    // 4) "why did this change?": compare with what the numbers came from last time
+    {
+      const now = snapshotOf(computeData(store.version, today()));
+      const was = await store.getMeta<Snapshot>('whySnapshot');
+      if (JSON.stringify(now) !== JSON.stringify(was ?? null)) {
+        if (was) {
+          const list = changesBetween(was, now, today());
+          if (list.length) await store.putMany('changes', list);
+          const old = store.list('changes').filter((c) => diffDays(today(), c.date) > 60);
+          if (old.length)
+            await store.remove(
+              'changes',
+              old.map((c) => c.id),
+            );
+        }
+        await store.setMeta('whySnapshot', now);
       }
     }
   } catch (e) {

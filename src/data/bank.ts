@@ -69,6 +69,7 @@ interface PendingLink {
   linkToken: string;
   startedAt: number;
   reconnectId?: string;
+  retirement?: boolean;
 }
 
 async function pendingLinks(): Promise<PendingLink[]> {
@@ -93,20 +94,30 @@ export function cancelConnect() {
 }
 
 /** Add the banks from a finished sign-in; skips (and unlinks) duplicates of banks you already have. */
-async function addItems(items: LinkedItem[]): Promise<string[]> {
+async function addItems(items: LinkedItem[], retirement = false): Promise<string[]> {
   const creds = plaidCreds()!;
   const names: string[] = [];
   for (const item of items) {
     const { accessToken, itemId } = await exchangePublicToken(http, creds, item.publicToken);
     if (store.get('links', itemId)) continue;
-    const dup = store.list('links').find((l) => l.institutionId && l.institutionId === item.institutionId);
+    const dup = store.list('links').find((l) => l.institutionId && l.institutionId === item.institutionId && (l.kind === 'retirement') === retirement);
     if (dup) {
       // you connected the same bank twice: keep the newer login, release the old one at Plaid
       await removeItem(http, creds, dup.accessToken).catch(() => {});
       await store.remove('links', dup.id);
       await log(`Replaced an older connection to ${item.institution}`);
     }
-    const bank: BankLink = { id: itemId, institution: item.institution, institutionId: item.institutionId, accessToken, cursor: null, createdAt: Date.now(), lastSync: null, error: null };
+    const bank: BankLink = {
+      id: itemId,
+      institution: item.institution,
+      institutionId: item.institutionId,
+      accessToken,
+      cursor: null,
+      createdAt: Date.now(),
+      lastSync: null,
+      error: null,
+      ...(retirement ? { kind: 'retirement' as const } : {}),
+    };
     await store.put('links', bank);
     await log(`Connected ${item.institution}`);
     names.push(item.institution);
@@ -140,7 +151,7 @@ async function doRecover(): Promise<string[]> {
             await syncBank({ ...link, error: null }).catch(() => {});
             names.push(link.institution);
           }
-        } else names.push(...(await addItems(r.items)));
+        } else names.push(...(await addItems(r.items, p.retirement)));
       } else if (r.status === 'waiting') still.push(p);
       else await log(r.message ?? 'A bank sign-in was closed before finishing.', true);
     } catch (e) {
@@ -153,7 +164,7 @@ async function doRecover(): Promise<string[]> {
 }
 
 /** Open Plaid's sign-in page and wait for you to finish connecting a bank. */
-export async function connectBank(onStatus: (msg: string) => void, reconnect?: BankLink): Promise<string[]> {
+export async function connectBank(onStatus: (msg: string) => void, reconnect?: BankLink, retirement = false): Promise<string[]> {
   const creds = plaidCreds();
   if (!creds) throw new Error('Add your Plaid keys first (Settings → Connections).');
   cancelFlag = false;
@@ -161,16 +172,16 @@ export async function connectBank(onStatus: (msg: string) => void, reconnect?: B
   let link;
   const redirect = platformKind === 'android' ? 'pebbles://plaid' : undefined;
   try {
-    link = await createHostedLink(http, creds, store.deviceId, { redirectUri: redirect, accessToken: reconnect?.accessToken });
+    link = await createHostedLink(http, creds, store.deviceId, { redirectUri: redirect, accessToken: reconnect?.accessToken, retirement });
   } catch (e) {
     // some accounts don't allow a custom return address yet: carry on without it
-    if (redirect && e instanceof PlaidError && /redirect|uri/i.test(e.message)) link = await createHostedLink(http, creds, store.deviceId, { accessToken: reconnect?.accessToken });
+    if (redirect && e instanceof PlaidError && /redirect|uri/i.test(e.message)) link = await createHostedLink(http, creds, store.deviceId, { accessToken: reconnect?.accessToken, retirement });
     else {
       await log(`Plaid refused to start a sign-in: ${(e as Error).message}`, true);
       throw e;
     }
   }
-  await setPending([...(await pendingLinks()), { linkToken: link.linkToken, startedAt: Date.now(), reconnectId: reconnect?.id }]);
+  await setPending([...(await pendingLinks()), { linkToken: link.linkToken, startedAt: Date.now(), reconnectId: reconnect?.id, retirement }]);
   await log(reconnect ? `Started signing in again to ${reconnect.institution}` : 'Started a bank sign-in');
   await openUrl(link.url);
   onStatus('Finish signing in to your bank in the window that opened. Pebbles is waiting…');
@@ -192,6 +203,7 @@ export async function syncBank(link: BankLink, live = false): Promise<{ added: n
   const creds = plaidCreds();
   if (!creds) return { added: 0 };
   try {
+    if (link.kind === 'retirement') return await syncRetirement(link);
     const r = await syncTransactions(http, creds, link.accessToken, link.cursor);
     const rules = store.list('rules');
     // accounts & balances: straight from the bank when you ask for a refresh, else Plaid's latest copy
@@ -253,6 +265,23 @@ export async function syncBank(link: BankLink, live = false): Promise<{ added: n
     await log(`${link.institution}: ${msg}`, true);
     throw e;
   }
+}
+
+/** A retirement provider: balances only. Each account shows on the Retirement tab. */
+async function syncRetirement(link: BankLink): Promise<{ added: number }> {
+  const list = await getAccounts(http, plaidCreds()!, link.accessToken);
+  const accounts = list.map((a) => ({ ...accountFromPlaid(a, link.institution, link.id, today()), type: 'retirement' as const }));
+  await store.putMany('accounts', accounts);
+  const have = store.list('retire');
+  const fresh = accounts.filter((a) => !have.some((r) => r.accountId === a.id));
+  if (fresh.length)
+    await store.putMany(
+      'retire',
+      fresh.map((a) => ({ id: `r_${a.id}`, name: a.name, balance: a.balance ?? 0, asOf: today(), perCheck: 0, accountId: a.id, createdAt: Date.now() })),
+    );
+  await store.put('links', { ...link, lastSync: Date.now(), error: null });
+  await log(`${link.institution}: ${accounts.length} retirement account${accounts.length === 1 ? '' : 's'} updated`);
+  return { added: 0 };
 }
 
 function ago(iso: string): string {

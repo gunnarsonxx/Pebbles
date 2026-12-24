@@ -730,6 +730,7 @@ function CheckAhead({ data, c }: { data: AppData; c: LookAheadCheck }) {
     { k: 'Take-home', f: (x) => x.net },
     { k: 'Bills', f: (x) => x.bills },
     { k: 'Groceries, gas & basics', f: (x) => x.essentials },
+    ...(c.projected.debt > 0 ? [{ k: 'Debt', f: (x: LookAheadPlan) => x.debt }] : []),
     { k: 'Savings', f: (x) => x.savings },
     { k: 'Guilt-free', f: (x) => x.personal, tone: true },
   ];

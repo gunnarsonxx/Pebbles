@@ -57,7 +57,7 @@ export interface HostedLink {
   expiration: string;
 }
 
-export async function createHostedLink(http: HttpFn, creds: PlaidCreds, userId: string, opts: { redirectUri?: string; accessToken?: string } = {}): Promise<HostedLink> {
+export async function createHostedLink(http: HttpFn, creds: PlaidCreds, userId: string, opts: { redirectUri?: string; accessToken?: string; retirement?: boolean } = {}): Promise<HostedLink> {
   const hosted: Record<string, unknown> = { url_lifetime_seconds: 1800 };
   if (opts.redirectUri) hosted.completion_redirect_uri = opts.redirectUri;
   const body: Record<string, unknown> = {
@@ -69,6 +69,7 @@ export async function createHostedLink(http: HttpFn, creds: PlaidCreds, userId: 
   };
   if (opts.accessToken)
     body.access_token = opts.accessToken; // update mode: re-connect a bank
+  else if (opts.retirement) body.products = ['investments'];
   else {
     body.products = ['transactions'];
     body.transactions = { days_requested: 730 };
@@ -279,7 +280,15 @@ export function categoryFor(t: PlaidTxn, rules: CategoryRule[]): string {
 
 export function accountFromPlaid(a: PlaidAccount, institution: string, linkId: string, today: string): Account {
   const type: Account['type'] =
-    a.type === 'credit' ? 'credit' : a.subtype === 'savings' || a.subtype === 'money market' || a.subtype === 'cd' ? 'savings' : a.type === 'depository' ? 'checking' : 'other';
+    a.type === 'investment' || a.type === 'brokerage'
+      ? 'retirement'
+      : a.type === 'credit'
+        ? 'credit'
+        : a.subtype === 'savings' || a.subtype === 'money market' || a.subtype === 'cd'
+          ? 'savings'
+          : a.type === 'depository'
+            ? 'checking'
+            : 'other';
   return {
     id: 'pa_' + a.account_id,
     name: `${institution} ${a.official_name || a.name}`.trim(),

@@ -12,6 +12,7 @@ import { SavingsAccountCard } from '../AutopilotCards';
 import type { Goal, GemName } from '../../core/types';
 import type { GoTo } from '../App';
 import { autoTarget } from '../../core/emergency';
+import { DebtView } from './Debt';
 import { RetirementView } from './Retirement';
 
 export const MILESTONES: { pct: number; gem: GemName; label: string }[] = [
@@ -25,8 +26,8 @@ export function earnedGems(balance: number, target: number): GemName[] {
   return MILESTONES.filter((m) => target > 0 && balance >= target * m.pct).map((m) => m.gem);
 }
 
-export function SavingsScreen({ data, view, setView }: { data: AppData; go: GoTo; view?: string; setView: (v: 'goals' | 'retirement') => void }) {
-  const v = view === 'retirement' ? 'retirement' : 'goals';
+export function SavingsScreen({ data, view, setView }: { data: AppData; go: GoTo; view?: string; setView: (v: 'goals' | 'debt' | 'retirement') => void }) {
+  const v = view === 'retirement' || view === 'debt' ? view : 'goals';
   return (
     <div>
       <div className="subnav">
@@ -34,12 +35,13 @@ export function SavingsScreen({ data, view, setView }: { data: AppData; go: GoTo
           value={v}
           options={[
             { value: 'goals', label: 'Goals' },
+            { value: 'debt', label: 'Debt' },
             { value: 'retirement', label: 'Retirement' },
           ]}
           onChange={setView}
         />
       </div>
-      {v === 'goals' ? <GoalsView data={data} /> : <RetirementView data={data} />}
+      {v === 'goals' ? <GoalsView data={data} /> : v === 'debt' ? <DebtView data={data} /> : <RetirementView data={data} />}
     </div>
   );
 }
@@ -577,7 +579,6 @@ function TotalGoalBanner({ data, onEdit }: { data: AppData; onEdit: () => void }
   const payday = data.upcoming.period.payday;
   const checks = t.date < payday ? 0 : Math.floor(diffDays(t.date, payday) / 14) + 1;
   // the same forecast as the goals and the savings card: usual deposits, interest, goals spent on their dates
-  const avg = data.savingsAvg.perCheck;
   const at = [...data.forecast.series].reverse().find((p) => p.date <= t.date) ?? data.forecast.series[0];
   const projected = at.balance;
   const spentGoals = data.forecast.withdrawals.filter((w) => w.date <= t.date);
@@ -606,8 +607,8 @@ function TotalGoalBanner({ data, onEdit }: { data: AppData; onEdit: () => void }
         {done
           ? `Done: ${usd(data.saved)} saved.`
           : onTrack
-            ? `On track: at your average ${usd(avg)} a paycheck you’ll have about ${usd(projected)} by then.`
-            : `Behind: at your average ${usd(avg)} a paycheck you’d have about ${usd(projected)}. It takes about ${usd(need)} a paycheck from here (${checks} paycheck${checks === 1 ? '' : 's'} left).`}
+            ? `On track: the way your checks are planned, you’ll have about ${usd(projected)} by then.`
+            : `Behind: the way your checks are planned, you’d have about ${usd(projected)}. It takes about ${usd(need)} a paycheck from here (${checks} paycheck${checks === 1 ? '' : 's'} left).`}
       </p>
       <p className="tiny muted" style={{ margin: '4px 0 0' }}>
         {usd(data.saved)} saved so far, across all your goals.

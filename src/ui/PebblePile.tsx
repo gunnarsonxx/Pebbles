@@ -99,7 +99,7 @@ export function buildPile(n: number, seed: string): { stones: Stone[]; top: numb
     let k = 0;
     for (let y = crest(0) - cell / 2; y < rim(0) + cell; y += cell)
       for (let x = -R; x <= R; x += cell) {
-        const rnd = mulberry32(base + (k++ * 7919));
+        const rnd = mulberry32(base + k++ * 7919);
         const jx = x + (rnd() - 0.5) * cell * 0.8;
         const jy = y + (rnd() - 0.5) * cell * 0.8;
         if (Math.abs(jx) < R * 0.98 && jy >= crest(jx) - cell * 0.15 && jy <= rim(jx) - cell * 0.1) spots.push({ x: jx, y: jy, k });

@@ -39,15 +39,34 @@ export function BudgetScreen({ data, go, view, setView }: { data: AppData; go: G
 
 /** Field notes: ways to save and habits to keep or quit, plus how you compare to what experts suggest. */
 function NotesView({ data }: { data: AppData }) {
+  const at = (w: 'ahead' | 'week' | 'month') => data.insights.filter((n) => (n.when ?? 'month') === w);
+  const groups = (
+    [
+      ['Coming Up', at('ahead')],
+      ['Last Week', at('week')],
+      ['The Bigger Picture', at('month')],
+    ] as [string, AppData['insights']][]
+  ).filter(([, l]) => l.length);
   return (
     <div>
       <div className="section-title">
         <h2>Field Notes</h2>
         <span className="small muted">From your own spending, bills and pay</span>
       </div>
-      <div className="card">
-        <InsightList items={data.insights} />
-      </div>
+      {groups.length ? (
+        <div className="col" style={{ gap: 14 }}>
+          {groups.map(([title, items]) => (
+            <div key={title} className="card">
+              <div className="eyebrow">{title}</div>
+              <InsightList items={items} />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="card">
+          <InsightList items={[]} />
+        </div>
+      )}
       <GuidelinesCard data={data} />
     </div>
   );

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowRight, CalendarDays, Fuel, Receipt, ShoppingBasket, Sprout, History } from 'lucide-react';
 import type { AppData } from '../../data/useData';
 import type { GoTo } from '../App';
+import { BillCheckCard } from '../BillCheckCard';
 import { PebblePile } from '../PebblePile';
 import { GemIcon, Progress } from '../components';
 import { UpdateBanner } from '../UpdateCard';
@@ -157,6 +158,7 @@ export function HomeScreen({ data, go }: { data: AppData; go: GoTo }) {
 
       <MoneyGlance data={data} />
 
+      <BillCheckCard data={data} />
       <PaydayCard data={data} onDetails={() => go('plan')} />
 
       <div className="row wrap mt" style={{ gap: 8 }}>

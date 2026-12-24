@@ -7,6 +7,7 @@ import { amountOn, billDueDates, cashDates, lateFeeDays, roommateTransfer, yourA
 import { PAY_APPS } from './analytics';
 import { addDays, diffDays, addMonths } from './dates';
 import { round2 } from './money';
+import { isPartnerBill } from './household';
 import type { Account, Bill, ISODate, Transaction } from './types';
 
 export interface DueBill {
@@ -158,7 +159,8 @@ export function billPaid(b: Bill, due: ISODate, txns: Transaction[], today: ISOD
   const early = earlyWindow(b);
   if (due > addDays(today, early)) return false;
   const from = addDays(due, -early);
-  const others = bills.filter((x) => x.active && x.id !== b.id);
+  const others = bills.filter((x) => x.active && x.id !== b.id && !isPartnerBill(x));
+  if (isPartnerBill(b)) return false;
   return txns.some((t) => {
     if (t.date < from || t.date > today) return false;
     const fit = billFit(t, b, bills, due);
@@ -180,7 +182,11 @@ export const paidByHand = (b: Bill, due: ISODate) => !!(b.paidThrough && due <= 
  */
 export function comingOut(b: Bill, today: ISODate, to: ISODate): { due: ISODate; date: ISODate; overdue: boolean }[] {
   const from = b.toRoommate && b.sendDaysLate ? addDays(today, Math.min(0, b.sendDaysLate - lateFeeDays(b))) : today;
-  return cashDates(b, from, to).map((x) => ({ ...x, date: x.date < today ? today : x.date, overdue: x.date < today }));
+  const list = cashDates(b, from, to).map((x) => ({ ...x, date: x.date < today ? today : x.date, overdue: x.date < today }));
+  // one you said isn't paid, though its day has passed: the money still has to leave
+  const missed = b.notPaidFor;
+  if (missed && missed < today && missed >= addDays(today, -30) && !list.some((x) => x.due === missed)) list.unshift({ due: missed, date: today, overdue: true });
+  return list;
 }
 
 const ceil5 = (v: number) => Math.ceil(Math.max(0, v) / 5 - 1e-9) * 5;

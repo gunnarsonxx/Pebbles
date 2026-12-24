@@ -272,4 +272,3 @@ export async function gotForStaple(st: Staple, name: string): Promise<void> {
   await store.put('pantry', { ...item, stapleId: st.id, lastBought: today(), ...(item.mode === 'level' ? { level: 'full' as const } : { qty: Math.max(item.qty, item.perBuy) }) });
   if (!st.examples.some((e) => e.toLowerCase() === clean.toLowerCase())) await store.put('staples', { ...st, examples: [...st.examples, item.name] });
 }
-

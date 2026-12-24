@@ -410,7 +410,8 @@ export interface PaycheckPlan {
   billsDue: BillDue[];
   billsTopUp?: boolean; // bills is a top-up of a bills-only account, not this check's share
   essentials: number;
-  available: number; // after bills & essentials
+  debt: number; // toward debt, on top of minimums that are bills
+  available: number; // after bills, essentials and debt
   savings: number;
   savingsSuggested: number;
   personal: number;
@@ -437,6 +438,8 @@ export function buildPlan(opts: {
   savingsOverride?: number | null;
   /** with a separate Bills account: what this check has to put in it (its balance already counts) */
   billsTopUp?: number | null;
+  /** debt payments: minimums come out whatever happens, the extra only as far as there's room */
+  debt?: { min: number; extra: number } | null;
 }): PaycheckPlan {
   const { settings, net, payday, nextPayday, bills, essentials, goals, contributions } = opts;
   const b = settings.budget;
@@ -447,7 +450,12 @@ export function buildPlan(opts: {
   // with a bills-only account the amount is worked out from it (a top-up, or the same amount every check)
   const billsAmt = opts.billsTopUp == null ? steady : round2(opts.billsTopUp);
   const essentialsAmt = essentials.perPaycheck;
-  const available = round2(net - billsAmt - essentialsAmt);
+  const beforeDebt = round2(net - billsAmt - essentialsAmt);
+  const debtRoom = Math.max(0, beforeDebt - (opts.debt?.min ?? 0) - (net * b.personalFloorPct) / 100);
+  const debtAmt = opts.debt ? round2(opts.debt.min + Math.min(opts.debt.extra, floorTo(debtRoom, 1))) : 0;
+  const available = round2(beforeDebt - debtAmt);
+  if (opts.debt && opts.debt.extra > 0 && debtAmt < opts.debt.min + opts.debt.extra - 0.5)
+    notes.push(`This check only has room for ${'$' + debtAmt.toFixed(2)} of the ${'$' + (opts.debt.min + opts.debt.extra).toFixed(2)} you set for debt.`);
   const step = b.roundTo || 1;
   let suggested = 0;
   let shortfall = 0;
@@ -515,6 +523,7 @@ export function buildPlan(opts: {
     billsDue,
     billsTopUp: opts.billsTopUp != null,
     essentials: essentialsAmt,
+    debt: debtAmt,
     available,
     savings: round2(savings),
     savingsSuggested: round2(suggested),

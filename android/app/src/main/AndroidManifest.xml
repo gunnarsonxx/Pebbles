@@ -45,6 +45,12 @@
             </intent-filter>
         </receiver>
 
+        <!-- Car reminder: after something connects, asks Android Auto whether it's running -->
+        <service
+            android:name=".CarCheckJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- Car reminder: Android Auto starting (only checks which app posted; needs Notification Access) -->
         <service
             android:name=".CarAutoListener"
@@ -80,6 +86,7 @@
     <!-- "Take a Photo" (barcodes, receipts) hands off to the camera app; Android 11+ only lets the app
          find it when it's declared here. No camera permission needed: the camera app takes the photo. -->
     <queries>
+        <provider android:authorities="androidx.car.app.connection" />
         <intent>
             <action android:name="android.media.action.IMAGE_CAPTURE" />
         </intent>

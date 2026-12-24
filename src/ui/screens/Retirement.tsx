@@ -3,6 +3,7 @@ import { COMMUNITY } from '../../core/edition';
 import { ChevronDown, Pencil } from 'lucide-react';
 import type { AppData } from '../../data/useData';
 import { Field, NumberInput, Progress, Sheet } from '../components';
+import { RetireAccounts } from '../RetireAccounts';
 import { saveSettings } from '../../data/actions';
 import { monthlyBillsTotal } from '../../core/budget';
 import { ACCOUNT_ORDER as ORDER_US, ACCOUNT_ORDER_CA, SIMPLE_PORTFOLIO as PORTFOLIO_US, SIMPLE_PORTFOLIO_CA, firePlan, yearsToFiFromSavingsRate } from '../../core/fire';
@@ -28,7 +29,9 @@ const words = () =>
 export function RetirementView({ data }: { data: AppData }) {
   const ACCOUNT_ORDER = isCanada(data.settings.stateTax.state) ? ACCOUNT_ORDER_CA : ORDER_US;
   const SIMPLE_PORTFOLIO = isCanada(data.settings.stateTax.state) ? SIMPLE_PORTFOLIO_CA : PORTFOLIO_US;
-  const f = data.settings.fire;
+  const accts = data.retire;
+  // the accounts you added are what's invested; without any, the number you typed
+  const f = accts.length ? { ...data.settings.fire, invested: Math.round(accts.reduce((t, x) => t + x.balance, 0) * 100) / 100 } : data.settings.fire;
   const [editing, setEditing] = useState(false);
   const perMonth = (perCheck: number) => (perCheck * 26) / 12;
 
@@ -36,7 +39,8 @@ export function RetirementView({ data }: { data: AppData }) {
   const w = data.upcoming.withholding;
   const payroll = perMonth([...w.preTax.filter((d) => d.kind === 'traditional_401k'), ...w.postTax.filter((d) => d.kind === 'roth_401k')].reduce((s, d) => s + d.amount, 0));
   const match = perMonth((data.upcoming.gross.gross * f.matchPct) / 100);
-  const monthlyInvest = payroll + match + f.extraMonthly;
+  const fromChecks = perMonth(accts.reduce((t, x) => t + (x.account.perCheck || 0), 0));
+  const monthlyInvest = payroll + match + f.extraMonthly + fromChecks;
   // retirement spending: what your life costs today, in today's dollars
   const needsMonthly = monthlyBillsTotal(data.bills) + data.essentials.totalMonthly;
   const lifestyle = (needsMonthly + perMonth(Math.max(0, data.plan.personal))) * 12;
@@ -57,7 +61,7 @@ export function RetirementView({ data }: { data: AppData }) {
   if (emergencyBal < monthlyNeeds) stepIdx = 0;
   else if (f.matchPct > 0 && payrollPct + 0.01 < f.matchPct) stepIdx = 1;
   else if (emergencyBal < monthlyNeeds * data.settings.budget.emergencyMonths) stepIdx = 3;
-  else if (f.extraMonthly <= 0) stepIdx = 4;
+  else if (f.extraMonthly + fromChecks <= 0) stepIdx = 4;
   else if (payrollPct < 15) stepIdx = 6;
   else stepIdx = 7;
   const step = ACCOUNT_ORDER[stepIdx];
@@ -107,6 +111,8 @@ export function RetirementView({ data }: { data: AppData }) {
         </div>
         <p className="tiny muted mt">All amounts are in today’s dollars.</p>
       </div>
+
+      <RetireAccounts data={data} />
 
       {/* 2. the one thing to do next */}
       <div className="card next-step">
@@ -174,7 +180,7 @@ export function RetirementView({ data }: { data: AppData }) {
         <p className="tiny muted">General education, not personal investment advice.</p>
       </Disclosure>
 
-      {editing && <NumbersSheet f={f} lifestyle={lifestyle} onClose={() => setEditing(false)} />}
+      {editing && <NumbersSheet f={f} fromAccounts={accts.length > 0} lifestyle={lifestyle} onClose={() => setEditing(false)} />}
     </div>
   );
 }
@@ -201,7 +207,7 @@ export function Disclosure({ title, children, open }: { title: string; children:
   );
 }
 
-function NumbersSheet({ f, lifestyle, onClose }: { f: FireSettings; lifestyle: number; onClose: () => void }) {
+function NumbersSheet({ f, fromAccounts, lifestyle, onClose }: { f: FireSettings; fromAccounts: boolean; lifestyle: number; onClose: () => void }) {
   const [v, setV] = useState(f);
   const up = (patch: Partial<FireSettings>) => setV({ ...v, ...patch });
   return (
@@ -234,9 +240,11 @@ function NumbersSheet({ f, lifestyle, onClose }: { f: FireSettings; lifestyle: n
             <NumberInput value={v.retireAge} onChange={(x) => up({ retireAge: Math.round(x ?? 60) })} />
           </Field>
         </div>
-        <Field label="Invested Today" hint={`${words().invested}. Not your ${COMMUNITY ? 'savings account' : 'Marcus savings'}.`}>
-          <NumberInput value={v.invested} onChange={(x) => up({ invested: x ?? 0 })} prefix="$" />
-        </Field>
+        {!fromAccounts && (
+          <Field label="Invested Today" hint={`${words().invested}. Not your ${COMMUNITY ? 'savings account' : 'Marcus savings'}.`}>
+            <NumberInput value={v.invested} onChange={(x) => up({ invested: x ?? 0 })} prefix="$" />
+          </Field>
+        )}
         <div className="form-grid two">
           <Field label={words().match} hint="% of your pay">
             <NumberInput value={v.matchPct} onChange={(x) => up({ matchPct: x ?? 0 })} suffix="%" />
