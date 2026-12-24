@@ -182,6 +182,17 @@ describe('field notes, retirement and missed bills', () => {
     const a = at('2026-12-24');
     expect(a.find((n) => n.id.startsWith('week:'))!.title).toBe('Last Week: $210, $70 More than Usual');
     expect(a.length).toBeGreaterThanOrEqual(3);
+    // rent sent by Venmo last week changes nothing
+    const withRent = regularNotes({
+      txns: [...txns, tx('2026-12-15', -760, 'p2p', 'VENMO PAYMENT')],
+      bills: [rent()],
+      goals: [],
+      contributions: [],
+      receipts: [],
+      asOf: '2026-12-24',
+      isPaid: () => false,
+    });
+    expect(withRent.find((n) => n.id.startsWith('week:'))!.title).toBe('Last Week: $210, $70 More than Usual');
     expect(at('2026-12-31').some((n) => a.some((x) => x.id === n.id && x.when === 'week'))).toBe(false);
   });
   it('grows a typed-in retirement balance by each paycheck since', () => {

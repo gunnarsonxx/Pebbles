@@ -1,6 +1,7 @@
 // Field notes that are there every week: what last week looked like, what's coming, and how the month is going.
 import { addDays, addMonths, diffDays, fmtDay, fmtMonth, fmtShort, monthKey } from './dates';
 import { categoryOf } from './categories';
+import { paysKnownBill } from './analytics';
 import { cashDates, yourAmount } from './budget';
 import { cleanMerchant } from './statements';
 import { isPartnerBill } from './household';
@@ -34,7 +35,8 @@ export function regularNotes(i: NoteInput): Insight[] {
   const note = (n: Omit<Insight, 'monthlyImpact'>) => out.push({ monthlyImpact: 0, ...n });
   // weeks run Sunday to Saturday, like the calendar in Pebbles
   const sunday = addDays(asOf, -new Date(`${asOf}T12:00:00`).getDay());
-  const spend = txns.filter(everyday);
+  // rent sent by Venmo is a bill, not a week's spending
+  const spend = txns.filter((t) => everyday(t) && !i.bills.some((b) => paysKnownBill(t, b)));
   const week = (k: number) => spend.filter((t) => t.date >= addDays(sunday, -7 * k) && t.date < addDays(sunday, -7 * (k - 1)));
   const oldest = txns.reduce((m, t) => (t.date < m ? t.date : m), asOf);
   const last = week(1);

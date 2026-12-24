@@ -1,7 +1,7 @@
 // "Field notes": plain-language suggestions generated from your own data.
 import { addMonths, diffDays, fmtMonth, monthKey } from './dates';
 import { categoryOf } from './categories';
-import { averageCategory, detectRecurring, recentFullMonths, summarizeMonth } from './analytics';
+import { averageCategory, detectRecurring, paysKnownBill, recentFullMonths, summarizeMonth } from './analytics';
 import { foodPlanMonthly, FOOD_PLAN_LABEL, inflationSinceReference } from './food';
 import { goalBalance, monthlyBillsTotal, monthlyEquivalent, threePaycheckMonths } from './budget';
 import { cleanMerchant } from './statements';
@@ -341,7 +341,7 @@ export function generateInsights(i: InsightInput): Insight[] {
 
   // more notes from your own spending
   if (hasData && last) {
-    const personal = (t: Transaction) => t.amount < 0 && !t.excluded && !t.dupOf && categoryOf(t.category).group === 'personal';
+    const personal = (t: Transaction) => t.amount < 0 && !t.excluded && !t.dupOf && categoryOf(t.category).group === 'personal' && !i.bills.some((b) => paysKnownBill(t, b));
     const inMonth = (m: string) => txns.filter((t) => monthKey(t.date) === m);
     const lastTx = inMonth(last);
 
