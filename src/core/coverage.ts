@@ -3,7 +3,7 @@
 //    next check has to top it up for everything due before the check after that.
 //  • the Spending account is for everything else: what's in it, minus groceries and gas until
 //    payday, is what's yours. Bills money is never counted as spending money.
-import { billDueDates, roommateTransfer, yourAmount } from './budget';
+import { amountOn, billDueDates, roommateTransfer, yourAmount } from './budget';
 import { PAY_APPS } from './analytics';
 import { addDays, diffDays, addMonths } from './dates';
 import { round2 } from './money';
@@ -67,18 +67,19 @@ export function spendingAccount(accounts: Account[], chosenId: string | null | u
   return checking.find((a) => /spend|everyday|fun/i.test(a.name)) ?? (checking.length === 1 ? checking[0] : null);
 }
 
-/** What actually leaves your account for a bill. */
-export function cashAmount(b: Bill, bills: Bill[]): number {
+/** What actually leaves your account for a bill: on that due date, or usually without one. */
+export function cashAmount(b: Bill, bills: Bill[], due?: ISODate): number {
+  const full = amountOn(b, due);
   if (b.toRoommate) {
-    const rm = roommateTransfer(bills);
+    const rm = roommateTransfer(bills, due);
     const to = bills.filter((x) => x.active && x.toRoommate);
     // their share of split bills comes off what you send them (spread over rent-type bills)
     const credit = rm ? rm.rent - rm.send : 0;
-    const total = to.reduce((s, x) => s + x.amount, 0) || 1;
-    return round2(Math.max(0, b.amount - (credit * b.amount) / total));
+    const total = to.reduce((s, x) => s + amountOn(x, due), 0) || 1;
+    return round2(Math.max(0, full - (credit * full) / total));
   }
-  if (b.yourSharePct != null && b.yourSharePct < 100) return b.fromRent ? b.amount : yourAmount(b);
-  return b.amount;
+  if (b.yourSharePct != null && b.yourSharePct < 100) return b.fromRent ? full : yourAmount(b, due);
+  return full;
 }
 
 // ---------------- the same amount every check ----------------
@@ -131,10 +132,13 @@ export const earlyWindow = (b: Bill) => Math.min(25, Math.floor(PERIOD_DAYS[b.fr
  * or, without the name, nearly the exact amount (within 2%, at least 50¢) in the bill's category, or by Venmo/Zelle for
  * rent you send your roommate.
  */
-function billFit(t: Transaction, b: Bill, bills: Bill[]): number | null {
+function billFit(t: Transaction, b: Bill, bills: Bill[], due?: ISODate): number | null {
   if (t.amount >= 0 || t.excluded) return null;
-  const expected = cashAmount(b, bills);
   const amt = Math.abs(t.amount);
+  // no due date given (another bill's charge?): its usual amount or its one-time amount, whichever is closer
+  const usual = cashAmount(b, bills, due);
+  const once = !due && b.oneOff ? cashAmount(b, bills, b.oneOff.due) : usual;
+  const expected = Math.abs(amt - once) < Math.abs(amt - usual) ? once : usual;
   const off = expected > 0 ? Math.abs(amt - expected) / expected : 1;
   const pat = (b.matchPattern || b.name).toUpperCase();
   if (pat.length >= 3 && t.description.toUpperCase().includes(pat)) return off;
@@ -156,7 +160,7 @@ export function billPaid(b: Bill, due: ISODate, txns: Transaction[], today: ISOD
   const others = bills.filter((x) => x.active && x.id !== b.id);
   return txns.some((t) => {
     if (t.date < from || t.date > today) return false;
-    const fit = billFit(t, b, bills);
+    const fit = billFit(t, b, bills, due);
     if (fit == null) return false;
     // another bill it fits better (same company, closer amount; or its name vs only an amount here) gets it
     return !others.some((o) => {
@@ -227,7 +231,7 @@ export function steadyBillsPlan(opts: {
   for (const b of active) {
     for (const d of billDueDates(b, today, far)) {
       const paid = billPaid(b, d, txns, today, bills);
-      if (!paid) events.push({ date: d, amount: cashAmount(b, bills), name: b.name });
+      if (!paid) events.push({ date: d, amount: cashAmount(b, bills, d), name: b.name });
     }
   }
   events.sort((a, b) => a.date.localeCompare(b.date));
@@ -439,7 +443,7 @@ export function coverage(opts: {
       for (const d of billDueDates(b, today, followingPayday)) {
         // paid already? (taken out early counts, and so does Already Paid)
         const paid = billPaid(b, d, txns, today, bills);
-        due.push({ bill: b, date: d, amount: cashAmount(b, bills), paid, beforePayday: d < nextPayday });
+        due.push({ bill: b, date: d, amount: cashAmount(b, bills, d), paid, beforePayday: d < nextPayday });
       }
     }
     due.sort((a, b) => a.date.localeCompare(b.date));
@@ -524,7 +528,7 @@ export function billsLedger(opts: {
   for (const b of bills.filter((x) => x.active)) {
     for (const d of billDueDates(b, today, end)) {
       const paid = billPaid(b, d, txns, today, bills);
-      if (!paid) events.push({ name: b.name, date: d, amount: cashAmount(b, bills) });
+      if (!paid) events.push({ name: b.name, date: d, amount: cashAmount(b, bills, d) });
     }
   }
   events.sort((a, b) => a.date.localeCompare(b.date));

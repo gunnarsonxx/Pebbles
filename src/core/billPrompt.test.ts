@@ -31,8 +31,10 @@ describe('monthly amount prompt', () => {
     expect(promptDue(snoozed, at('2026-12-10T10:00:00'))).toBe(false);
     expect(promptDue(snoozed, at('2026-12-10T10:05:00'))).toBe(true);
     expect(nextPromptTime(snoozed, t)?.getTime()).toBe(t.getTime() + 24 * 3_600_000);
-    const saved = saveAmount(snoozed, 142.37, at('2026-12-10T10:06:00'));
-    expect(saved.amount).toBe(142.37);
+    const saved = saveAmount(snoozed, 142.37, at('2026-12-10T10:06:00'), '2026-12-20');
+    expect(saved.amount).toBe(util.amount); // the usual amount doesn't move
+    expect(saved.oneOff).toEqual({ due: '2026-12-20', amount: 142.37, set: '2026-12-10' });
+    expect(saveAmount(snoozed, 142.37, at('2026-12-10T10:06:00'), '2026-12-20', true)).toMatchObject({ amount: 142.37, oneOff: null });
     expect(promptDue(saved, at('2026-12-20T12:00:00'))).toBe(false);
     expect(promptDue(saved, at('2027-01-09T10:00:00'))).toBe(true);
     expect(nextPromptTime(saved, at('2026-12-20T12:00:00'))?.getTime()).toBe(at('2027-01-09T10:00:00').getTime());

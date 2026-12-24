@@ -3,7 +3,7 @@ import { COMMUNITY } from '../../core/edition';
 import { CalendarPlus, ChevronLeft, ChevronRight, Plus, Search, Users, X } from 'lucide-react';
 import type { AppData, LookAheadCheck, LookAheadPlan } from '../../data/useData';
 import { CategoryIcon, Field, NumberInput, Segmented, Sheet, TextInput, ToggleRow, useToast } from '../components';
-import { billDueDates, billsDueBetween, installmentsLeft, monthlyBillsTotal, monthlyEquivalent, roommateTransfer, yourAmount } from '../../core/budget';
+import { amountOn, billDueDates, billsDueBetween, installmentsLeft, monthlyBillsTotal, monthlyEquivalent, roommateTransfer, yourAmount } from '../../core/budget';
 import { detectRecurring, type RecurringCandidate } from '../../core/analytics';
 import { payLaterPurchases } from '../../core/paypal';
 import { CATEGORIES, categoryOf } from '../../core/categories';
@@ -12,7 +12,7 @@ import { usd } from '../../core/money';
 import { billsCalendar } from '../../core/ics';
 import { billPaid, cashAmount, earlyWindow, paidByHand } from '../../core/coverage';
 import { deleteBill, dismissInsight, newBill, saveBill } from '../../data/actions';
-import { looksVariable, ym } from '../../core/billPrompt';
+import { amountDue, looksVariable, ym } from '../../core/billPrompt';
 import { openTextFile } from '../../platform/files';
 import { store } from '../../data/store';
 import type { Bill, BillFrequency, ISODate, Transaction } from '../../core/types';
@@ -37,14 +37,15 @@ export function BillsView({ data }: { data: AppData }) {
     const last = addDays(pl.firstPayment, 42);
     return !already && last >= data.today && !data.dismissed.has(`paylater:${pl.purchaseId}`);
   });
-  const rm = roommateTransfer(data.bills);
+  const rent = data.bills.find((b) => b.active && b.toRoommate);
+  const rm = roommateTransfer(data.bills, rent && billDueDates(rent, data.today, addDays(data.today, 400))[0]);
 
   // what's due each day this month, plus paydays
   const [y, m] = month.split('-').map(Number);
   const first = makeDate(y, m, 1);
   const last = makeDate(y, m, daysInMonth(y, m));
   const due = new Map<ISODate, { bill: Bill; amount: number }[]>();
-  for (const b of data.bills.filter((x) => x.active)) for (const d of billDueDates(b, first, addDays(last, 1))) due.set(d, [...(due.get(d) ?? []), { bill: b, amount: cashAmount(b, data.bills) }]);
+  for (const b of data.bills.filter((x) => x.active)) for (const d of billDueDates(b, first, addDays(last, 1))) due.set(d, [...(due.get(d) ?? []), { bill: b, amount: cashAmount(b, data.bills, d) }]);
   // every payday in the month you're looking at, however far ahead
   const ahead = useMemo(() => data.lookAhead(month), [data, month]);
   const paydays = new Set<ISODate>(ahead.map((c) => c.period.payday));
@@ -247,6 +248,11 @@ export function BillsView({ data }: { data: AppData }) {
                         {b.yourSharePct != null && b.yourSharePct < 100 ? ` · your share ${b.yourSharePct}%` : ''}
                         {b.toRoommate ? ' · paid to roommate' : ''}
                       </div>
+                      {b.oneOff && b.oneOff.due >= t && (
+                        <div className="tiny warn">
+                          {usd(b.oneOff.amount)} on {fmtShort(b.oneOff.due)} only
+                        </div>
+                      )}
                       {soon && <div className={`tiny ${paid ? 'good' : 'muted'}`}>{paid ? `✓ Paid for ${fmtShort(soon)}` : `Next due ${fmtShort(soon)}`}</div>}
                     </div>
                     <div className="amount">{usd(b.amount)}</div>
@@ -364,6 +370,10 @@ export function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
   const isNew = !store.get('bills', bill.id);
   const billCats = CATEGORIES.filter((c) => c.group === 'bills' || ['transport', 'health', 'pets', 'household'].includes(c.id));
   const split = b.yourSharePct != null && b.yourSharePct < 100;
+  // one bill that's higher or lower than usual (utilities): its own amount, for the next due date only
+  const varies = !b.installments && (!!b.amountReminder || !!b.oneOff || looksVariable(b));
+  const nextDue = useMemo(() => (varies ? amountDue(b, store.list('transactions'), store.list('bills'), todayISO()) : null), [varies, b.dueDay, b.dueMonth, b.frequency, b.anchorDate]);
+  const upcoming = b.oneOff && b.oneOff.due >= todayISO() ? b.oneOff : null;
   return (
     <Sheet
       title={isNew ? 'New Bill' : 'Edit Bill'}
@@ -387,7 +397,10 @@ export function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
             onClick={async () => {
               // a new utility bill: ask for its amount each month from next month on (you just entered this one)
               const auto = b.amountReminder === undefined && looksVariable(b) ? { amountReminder: { day: 9, time: '10:00', doneMonth: ym(new Date()) } } : {};
-              await saveBill({ ...b, ...auto, name: b.name.trim() });
+              // the due day changed: the one-time amount moves with it
+              const dues = b.oneOff ? billDueDates(b, b.oneOff.due, addDays(b.oneOff.due, 1)) : [];
+              const oneOff = upcoming && !dues.length && nextDue ? { ...upcoming, due: nextDue } : b.oneOff;
+              await saveBill({ ...b, ...auto, oneOff, name: b.name.trim() });
               onClose();
             }}
           >
@@ -455,9 +468,20 @@ export function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
           </>
         ) : (
           <div className="form-grid two">
-            <Field label="Amount" hint={split ? 'The full bill' : undefined}>
+            <Field label={varies ? 'Usual Amount' : 'Amount'} hint={split ? 'The full bill' : undefined}>
               <NumberInput value={b.amount} onChange={(v) => setB({ ...b, amount: v ?? 0 })} prefix="$" />
             </Field>
+            {varies && nextDue && (
+              <Field label={`Just the ${fmtShort(upcoming?.due ?? nextDue)} Bill`} hint="Only if it’s different this time">
+                <NumberInput
+                  value={upcoming?.amount ?? null}
+                  onChange={(v) => setB({ ...b, oneOff: v ? { due: upcoming?.due ?? nextDue, amount: v, set: upcoming?.set ?? todayISO() } : null })}
+                  prefix="$"
+                  placeholder={b.amount ? b.amount.toFixed(2) : ''}
+                  allowEmpty
+                />
+              </Field>
+            )}
             <Field label="How Often">
               <select className="input" value={b.frequency} onChange={(e) => setB({ ...b, frequency: e.target.value as BillFrequency })}>
                 <option value="monthly">Every Month</option>
@@ -581,7 +605,7 @@ export function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }
 
 /** What's due in the next two weeks (it used to sit on Home). */
 function SoonCard({ data }: { data: AppData }) {
-  const soon = billsDueBetween(data.bills, data.today, addDays(data.today, 15)).map((x) => ({ ...x, amount: cashAmount(x.bill, data.bills) }));
+  const soon = billsDueBetween(data.bills, data.today, addDays(data.today, 15)).map((x) => ({ ...x, amount: cashAmount(x.bill, data.bills, x.date) }));
   if (!data.bills.length) return null;
   return (
     <div className="card">
@@ -595,7 +619,7 @@ function SoonCard({ data }: { data: AppData }) {
               <CategoryIcon id={b.bill.category} size={34} />
               <div className="grow">
                 <div className="strong ellipsis">{b.bill.toRoommate ? `Send for ${b.bill.name}` : b.bill.name}</div>
-                <RentMath bill={b.bill} bills={data.bills} />
+                <RentMath bill={b.bill} bills={data.bills} due={b.date} />
                 <div className="tiny muted">
                   {fmtDay(b.date)} · {relativeDays(b.date, data.today)}
                   {b.bill.autopay ? ' · autopay' : ''}
@@ -724,13 +748,13 @@ function MonthAhead({ data, month, checks }: { data: AppData; month: string; che
 }
 
 /** Under rent you send a roommate: the full rent, minus their share of the bills you pay in full. */
-function RentMath({ bill, bills }: { bill: Bill; bills: Bill[] }) {
+function RentMath({ bill, bills, due }: { bill: Bill; bills: Bill[]; due?: ISODate }) {
   if (!bill.toRoommate) return null;
-  const rm = roommateTransfer(bills);
+  const rm = roommateTransfer(bills, due);
   if (!rm || !rm.credits.length) return null;
   return (
     <div className="tiny muted">
-      {usd(bill.amount)} rent {rm.credits.map((c) => `− ${usd(c.amount)} their part of ${c.name}`).join(' ')}
+      {usd(amountOn(bill, due))} rent {rm.credits.map((c) => `− ${usd(c.amount)} their part of ${c.name}`).join(' ')}
     </div>
   );
 }

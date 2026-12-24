@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Zap } from 'lucide-react';
-import { NumberInput, Sheet, useToast } from './components';
+import { NumberInput, Sheet, ToggleRow, useToast } from './components';
 import { saveBill } from '../data/actions';
-import { duePrompts, nextPromptTime, postedAmount, saveAmount, snooze } from '../core/billPrompt';
-import { fmtDay } from '../core/dates';
+import { amountDue, duePrompts, nextPromptTime, postedAmount, saveAmount, snooze } from '../core/billPrompt';
+import { fmtDay, fmtShort } from '../core/dates';
 import { usd } from '../core/money';
 import type { AppData } from '../data/useData';
 
@@ -45,6 +45,8 @@ export function BillAmountPrompt({ data }: { data: AppData }) {
   const bill = due && shownId === due.id ? due : undefined;
   const posted = bill ? postedAmount(bill, data.txns, now) : null;
   const [amount, setAmount] = useState<number | null>(null);
+  const [every, setEvery] = useState(false);
+  useEffect(() => setEvery(false), [bill?.id]);
   useEffect(() => setAmount(posted?.amount ?? null), [bill?.id, posted?.amount]);
   // desktop left open in the background: a system notification at prompt time
   useEffect(() => {
@@ -57,6 +59,7 @@ export function BillAmountPrompt({ data }: { data: AppData }) {
   }, [bill?.id]);
   if (!bill) return null;
   const month = now.toLocaleDateString('en-US', { month: 'long' });
+  const forDue = amountDue(bill, data.txns, data.bills, data.today, posted && amount === posted.amount ? posted.date : null);
 
   return (
     <Sheet
@@ -78,8 +81,8 @@ export function BillAmountPrompt({ data }: { data: AppData }) {
             disabled={!amount || amount <= 0}
             onClick={async () => {
               if (!amount) return;
-              await saveBill(saveAmount(bill, amount, new Date()));
-              toast(`${bill.name} set to ${usd(amount)}. The plan and Bills card use it now.`);
+              await saveBill(saveAmount(bill, amount, new Date(), forDue, every));
+              toast(every || !forDue ? `${bill.name} is ${usd(amount)} every month now.` : `${usd(amount)} for the ${fmtShort(forDue)} bill. Other months stay ${usd(bill.amount)}.`);
             }}
           >
             Save Amount
@@ -96,7 +99,7 @@ export function BillAmountPrompt({ data }: { data: AppData }) {
         </div>
         <NumberInput value={amount} onChange={setAmount} prefix="$" placeholder={bill.amount.toFixed(2)} allowEmpty ariaLabel={`${bill.name} amount`} />
         <div className="small muted">
-          Last amount: {usd(bill.amount)}
+          Usual amount: {usd(bill.amount)}
           {posted ? ` · your bank shows ${usd(posted.amount)} on ${fmtDay(posted.date)}` : ''}
         </div>
         {posted && amount !== posted.amount && (
@@ -104,7 +107,10 @@ export function BillAmountPrompt({ data }: { data: AppData }) {
             Use {usd(posted.amount)} From Your Bank
           </button>
         )}
-        <p className="tiny muted" style={{ margin: 0 }}>Not posted yet? Tap Not Posted and Pebbles asks again in 24 hours.</p>
+        <ToggleRow title="Make This the Usual Amount" hint={forDue ? `Off: it only counts for the ${fmtShort(forDue)} bill.` : undefined} on={every} onChange={setEvery} />
+        <p className="tiny muted" style={{ margin: 0 }}>
+          Not posted yet? Tap Not Posted and Pebbles asks again in 24 hours.
+        </p>
       </div>
     </Sheet>
   );

@@ -9,10 +9,14 @@ import type { Bill, Contribution, Goal, ISODate, MarketData, Settings, Transacti
 
 // ---------------- bills ----------------
 
-/** Your part of a bill (all of it unless it's split with a roommate). */
-export function yourAmount(b: Bill): number {
+/** The full bill on one due date: the usual amount, unless you entered a different one for just that date. */
+export const amountOn = (b: Bill, due?: ISODate) => (due && b.oneOff?.due === due ? b.oneOff.amount : b.amount);
+
+/** Your part of a bill (all of it unless it's split with a roommate). With a due date, that date's amount. */
+export function yourAmount(b: Bill, due?: ISODate): number {
   const pct = b.yourSharePct;
-  return pct != null && pct >= 0 && pct < 100 ? round2((b.amount * pct) / 100) : b.amount;
+  const full = amountOn(b, due);
+  return pct != null && pct >= 0 && pct < 100 ? round2((full * pct) / 100) : full;
 }
 
 function perMonth(b: Bill, amount: number): number {
@@ -40,15 +44,21 @@ export function monthlyEquivalent(b: Bill): number {
 /**
  * Paying rent to a roommate who owes you part of bills in your name: what to send them.
  * Rent (and anything else you pay them) minus their share of the split bills you cover.
+ * With a rent due date, a split bill's one-time amount counts on the first rent after you entered it, and only there.
  */
-export function roommateTransfer(bills: Bill[]): { send: number; rent: number; credits: { name: string; amount: number }[] } | null {
+export function roommateTransfer(bills: Bill[], due?: ISODate): { send: number; rent: number; credits: { name: string; amount: number }[] } | null {
   const active = bills.filter((b) => b.active);
   const to = active.filter((b) => b.toRoommate);
   if (!to.length) return null;
-  const rent = round2(to.reduce((s, b) => s + perMonth(b, b.amount), 0));
+  const rent = round2(to.reduce((s, b) => s + perMonth(b, amountOn(b, due)), 0));
+  const oneOffOf = (b: Bill) => {
+    const o = b.oneOff;
+    if (!o || !due || due < o.set) return undefined;
+    return to.some((r) => billDueDates(r, o.set, due).length > 0) ? undefined : o.due;
+  };
   const credits = active
     .filter((b) => b.fromRent && b.yourSharePct != null && b.yourSharePct < 100)
-    .map((b) => ({ name: b.name, amount: round2(perMonth(b, b.amount - yourAmount(b))) }))
+    .map((b) => ({ name: b.name, amount: round2(perMonth(b, amountOn(b, oneOffOf(b)) - yourAmount(b, oneOffOf(b)))) }))
     .filter((c) => c.amount > 0);
   return { send: round2(rent - credits.reduce((s, c) => s + c.amount, 0)), rent, credits };
 }
@@ -115,7 +125,7 @@ export interface BillDue {
 export function billsDueBetween(bills: Bill[], from: ISODate, to: ISODate): BillDue[] {
   return bills
     .filter((b) => b.active)
-    .flatMap((b) => billDueDates(b, from, to).map((date) => ({ bill: b, date, amount: yourAmount(b) })))
+    .flatMap((b) => billDueDates(b, from, to).map((date) => ({ bill: b, date, amount: yourAmount(b, date) })))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 

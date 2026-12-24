@@ -1,8 +1,10 @@
 // Bills whose amount changes every month (utilities): on a set day and time Pebbles asks for this
 // month's amount. "Not posted" snoozes it 24 hours; saving the amount is done until next month.
-import { toISO } from './dates';
+import { addDays, diffDays, toISO } from './dates';
+import { billDueDates } from './budget';
+import { billPaid } from './coverage';
 import { matchesBill } from './analytics';
-import type { Bill, Transaction } from './types';
+import type { Bill, ISODate, Transaction } from './types';
 
 export interface AmountReminder {
   day: number; // day of the month, e.g. 9
@@ -45,16 +47,27 @@ export function nextPromptTime(b: Bill, now: Date): Date | null {
   return promptAt(r, now.getFullYear(), now.getMonth() + 1);
 }
 
-/** The bill as it posted, if the bank already shows it (last 40 days). */
+/** The bill as it posted, if the bank already shows it (last 15 days, so it's this bill and not last month's). */
 export function postedAmount(b: Bill, txns: Transaction[], now: Date): { amount: number; date: string } | null {
-  const since = toISO(new Date(now.getTime() - 40 * 86_400_000));
+  const since = toISO(new Date(now.getTime() - 15 * 86_400_000));
   const hit = txns.filter((t) => t.date >= since && !t.excluded && matchesBill(t, b)).sort((a, c) => c.date.localeCompare(a.date))[0];
   return hit ? { amount: Math.abs(hit.amount), date: hit.date } : null;
 }
 
-export const saveAmount = (b: Bill, amount: number, now: Date): Bill => ({
+/** Which due date a newly entered amount is for: the one the bank's charge was for, or the next one not paid yet. */
+export function amountDue(b: Bill, txns: Transaction[], bills: Bill[], today: ISODate, posted?: string | null): ISODate | null {
+  if (posted) {
+    const near = billDueDates(b, addDays(posted, -20), addDays(posted, 21));
+    if (near.length) return near.reduce((x, d) => (Math.abs(diffDays(d, posted)) < Math.abs(diffDays(x, posted)) ? d : x));
+  }
+  const next = billDueDates(b, today, addDays(today, 400));
+  return next.find((d) => !billPaid(b, d, txns, today, bills)) ?? null;
+}
+
+/** This month's amount: for one due date only, or (every = true) the usual amount from now on. */
+export const saveAmount = (b: Bill, amount: number, now: Date, due: ISODate | null, every = false): Bill => ({
   ...b,
-  amount,
+  ...(every || !due ? { amount, oneOff: null } : { oneOff: { due, amount, set: toISO(now) } }),
   amountReminder: { ...b.amountReminder!, doneMonth: ym(now), snoozeUntil: null },
 });
 
