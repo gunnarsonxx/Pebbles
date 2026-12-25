@@ -52,7 +52,7 @@ export function actualView(plan: { essentials: number; savings: number; debt?: n
   const debt = Math.min(plan.debt ?? 0, round2(you - essentials));
   let allocations: { goalId: string; amount: number }[] = [];
   if (a.savings > 0 && plan.savings > 0 && plan.allocations.length) {
-    allocations = plan.allocations.map((x) => ({ goalId: x.goalId, amount: Math.floor((x.amount / plan.savings) * a.savings * 100) / 100 }));
+    allocations = plan.allocations.map((x) => ({ goalId: x.goalId, amount: Math.floor((x.amount / plan.savings) * a.savings * 100 + 1e-6) / 100 }));
     // the cents lost to rounding go to the biggest share, so it adds up exactly
     const short = round2(a.savings - allocations.reduce((t, x) => t + x.amount, 0));
     const big = allocations.reduce((m, x, i) => (x.amount > allocations[m].amount ? i : m), 0);

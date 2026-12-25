@@ -6,7 +6,7 @@ import { cashDates } from './budget';
 import { cashAmount } from './coverage';
 import { cleanMerchant } from './statements';
 import { isPartnerBill } from './household';
-import { usd } from './money';
+import { exactUsd, usd } from './money';
 import type { Insight } from './insights';
 import type { Bill, Contribution, Goal, ISODate, Receipt, Transaction } from './types';
 
@@ -136,8 +136,8 @@ export function regularNotes(i: NoteInput): Insight[] {
       id: `saved:${month}:${Math.round(saved)}`,
       when: 'month',
       kind: 'win',
-      title: `${usd(saved, true)} Saved in ${fmtMonth(month).split(' ')[0]}`,
-      body: prev > 0 ? `Last month was ${usd(prev, true)}.` : 'It all went toward your goals.',
+      title: `${exactUsd(saved)} Saved in ${fmtMonth(month).split(' ')[0]}`,
+      body: prev > 0 ? `Last month was ${exactUsd(prev)}.` : 'It all went toward your goals.',
       priority: 58,
     });
   }

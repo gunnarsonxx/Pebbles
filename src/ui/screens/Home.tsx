@@ -7,6 +7,7 @@ import { PebblePile } from '../PebblePile';
 import { GemIcon, Progress } from '../components';
 import { UpdateBanner } from '../UpdateCard';
 import { WhatsNewCard } from '../WhatsNewCard';
+import { jumpToPaycheckPlan } from '../planJump';
 import { MoneyGlance, PastPlanCard, PaydayCard } from '../AutopilotCards';
 import { ReceiveSheet } from '../sheets/ReceiveSheet';
 import { fmtDay, fmtShort, relativeDays, diffDays } from '../../core/dates';
@@ -159,7 +160,13 @@ export function HomeScreen({ data, go }: { data: AppData; go: GoTo }) {
       <MoneyGlance data={data} />
 
       <BillCheckCard data={data} />
-      <PaydayCard data={data} onDetails={() => go('plan')} />
+      <PaydayCard
+        data={data}
+        onDetails={() => {
+          jumpToPaycheckPlan((data.movesFor?.period.payday ?? '9') < data.upcoming.period.payday ? 'last' : 'next');
+          go('plan');
+        }}
+      />
 
       <div className="row wrap mt" style={{ gap: 8 }}>
         {gas && (

@@ -24,7 +24,7 @@ import { store } from '../data/store';
 import { saveBill, saveSettings } from '../data/actions';
 import { paidByHand } from '../core/coverage';
 import { setGoalSplit } from '../core/savingsAccount';
-import { round2, yourMoney } from '../core/money';
+import { exactUsd, round2, yourMoney } from '../core/money';
 import { actualView } from '../core/actual';
 import type { Account, Goal } from '../core/types';
 import type { AppData } from '../data/useData';
@@ -168,7 +168,7 @@ export function SavingsAccountCard({ data }: { data: AppData }) {
   const nameOf = (id: string) => data.goals.find((g) => g.id === id)?.name ?? 'A goal';
   const marks = [
     ...[...f.byGoal].filter(([, v]) => v.ready).map(([id, v]) => ({ date: v.ready!, label: `${nameOf(id)} fully saved` })),
-    ...f.withdrawals.map((w) => ({ date: w.date, label: `${usd(w.amount, true)} spent on ${nameOf(w.goalId)}` })),
+    ...f.withdrawals.map((w) => ({ date: w.date, label: `${exactUsd(w.amount)} spent on ${nameOf(w.goalId)}` })),
   ];
   const rec = data.reconcile;
   const [splitting, setSplitting] = useState(false);
@@ -714,10 +714,10 @@ export function PastPlanCard({ data, back, setBack }: { data: AppData; back: num
             <ChevronRight />
           </button>
         </div>
-        <div className="hero-number" style={{ margin: '4px 0' }}>
+        <div className="hero-number center" style={{ margin: '4px 0' }}>
           {usd(shown.net)}
         </div>
-        <div className="small ink2">
+        <div className="small ink2 center">
           {p.received ? 'Take-home that came in' : 'Expected take-home (no deposit recorded)'}
           {data.paychecks.get(period.start)?.depositPending ? ' · pending' : ''}
         </div>

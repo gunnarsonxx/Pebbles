@@ -111,9 +111,14 @@ export function splitByWeights(amount: number, weights: Weight[]): { goalId: str
   const total = pos.reduce((s, x) => s + x.w, 0);
   if (!pos.length || total <= 0 || Math.abs(amount) < 0.005) return [];
   const cents = Math.round(amount * 100);
-  const raw = pos.map((x) => ({ goalId: x.goalId, c: Math.trunc((cents * x.w) / total) }));
+  const step = cents > 0 ? 1 : -1;
+  const raw = pos
+    .map((x) => {
+      const c = Math.trunc((cents * x.w) / total + step * 1e-6);
+      return { goalId: x.goalId, c, part: Math.abs((cents * x.w) / total - c) };
+    })
+    .sort((a, b) => b.part - a.part); // a leftover cent goes to the share it was cut from
   let left = cents - raw.reduce((s, r) => s + r.c, 0);
-  const step = left > 0 ? 1 : -1;
   for (let i = 0; left !== 0; i = (i + 1) % raw.length) {
     raw[i].c += step;
     left -= step;

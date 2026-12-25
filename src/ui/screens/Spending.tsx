@@ -6,7 +6,7 @@ import { CategoryIcon, Empty, Field, FoldCard, Sheet, ToggleRow, TextInput, useT
 import { summarizeMonth, monthsWithData, withRentAsBill } from '../../core/analytics';
 import { addMonths, fmtDay, fmtMonth, monthKey } from '../../core/dates';
 import { CATEGORIES, categoryOf, GROUP_LABEL, type CategoryGroup } from '../../core/categories';
-import { usd } from '../../core/money';
+import { exactUsd, usd } from '../../core/money';
 import { topMerchants } from '../../core/insights';
 import { recategorize, updateTransaction } from '../../data/actions';
 import { GROUP_COLOR } from '../components';
@@ -109,8 +109,8 @@ export function TransactionsView({ data, openImport }: { data: AppData; openImpo
 
   return (
     <div>
-      <div className="row between" style={{ marginBottom: 12 }}>
-        <div className="row">
+      <div style={{ marginBottom: 12 }}>
+        <div className="row" style={{ justifyContent: 'center' }}>
           <button className="icon-btn" onClick={() => setMonth(addMonths(month, -1))} disabled={month <= oldest} style={month <= oldest ? { opacity: 0.3 } : undefined} aria-label="Previous month">
             <ChevronLeft />
           </button>
@@ -127,7 +127,7 @@ export function TransactionsView({ data, openImport }: { data: AppData; openImpo
           <Stat label="Money Out" value={usd(sum.spending, true)} />
           <Stat label={sum.net >= 0 ? 'Kept' : 'Overspent'} value={usd(Math.abs(sum.net), true)} tone={sum.net >= 0 ? 'good' : 'bad'} />
         </div>
-        {sum.saved > 0 && <div className="tiny muted money-note">{usd(sum.saved, true)} moved to savings</div>}
+        {sum.saved > 0 && <div className="tiny muted money-note">{exactUsd(sum.saved)} moved to savings</div>}
       </div>
 
       <div className="grid two mt">

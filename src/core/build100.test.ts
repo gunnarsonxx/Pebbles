@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { cashDates, forecastGoals } from './budget';
+import { allocateSavings, cashDates, forecastGoals } from './budget';
+import { mustHitPlan } from './goalpace';
+import { splitByWeights } from './savingsAccount';
+import { findUpdate, parseReleases } from './updates';
 import { billsLedger, comingOut, coverage, steadyBillsPlan } from './coverage';
 import { billsCalendar } from './ics';
 import { addDays } from './dates';
@@ -274,4 +277,101 @@ it('counts a bill a week from today, and rent as what you really send', () => {
   const bills = [bill('Rent', 900, 1, { toRoommate: true }), bill('Internet', 100, 14, { yourSharePct: 50, fromRent: true })];
   const n = regularNotes({ txns: [], bills, goals: [], contributions: [], receipts: [], asOf: '2026-12-25', isPaid: () => false }).find((x) => x.id.startsWith('ahead-bills'))!;
   expect(n.title).toBe('1 Bill in the Next 7 Days: $850');
+});
+
+describe('the last cents of a goal', () => {
+  const trips = [
+    { id: 't1', name: 'Trip 1', target: 1000, targetDate: '2027-02-11', mustHit: true, priority: 2, createdAt: 1 },
+    { id: 't2', name: 'Trip 2', target: 1000, targetDate: '2027-05-13', mustHit: true, priority: 2, createdAt: 2 },
+    { id: 'em', name: 'Bedrock', target: 5300, isEmergency: true, priority: 3, createdAt: 0 },
+  ] as unknown as Goal[];
+  // five goals like a real set: a trip $113.55 short, two more trips, a move and the emergency fund
+  const real = [
+    ...trips.slice(0, 2),
+    { id: 't3', name: 'Trip 3', target: 1000, targetDate: '2027-08-19', mustHit: true, priority: 2, createdAt: 3 },
+    { id: 'mv', name: 'Moving', target: 1500, targetDate: '2027-11-27', mustHit: true, priority: 2, createdAt: 4 },
+    trips[2],
+  ] as Goal[];
+  const start = [
+    ['t1', 886.45],
+    ['t2', 28],
+    ['em', 184.45],
+  ].map(([goalId, amount]) => ({ id: `${goalId}`, goalId, amount, date: '2026-12-18', note: '', paycheckId: null })) as never[];
+  it('get covered by the next checks, whatever each one saves: ready on time, first in line, at its whole cost', () => {
+    const wrong: number[] = [];
+    for (let save = 150; save <= 420; save++) {
+      const f = forecastGoals({
+        goals: real,
+        contributions: start,
+        firstAllocations: [
+          { goalId: 't1', amount: 113, reason: '' },
+          { goalId: 't2', amount: 96, reason: '' },
+          { goalId: 'em', amount: 61, reason: '' },
+        ],
+        savingsPerCheck: save,
+        perCheckAt: () => save,
+        cap: Infinity,
+        monthlyNeeds: 1850,
+        payday: '2027-01-01',
+        apy: 3.44,
+        startBalance: 1098.9,
+      });
+      const a = f.byGoal.get('t1')!.ready;
+      if (!a || a > '2027-02-11' || a > (f.byGoal.get('t2')!.ready ?? '9') || f.withdrawals[0].amount !== 1000) wrong.push(save);
+      for (const w of f.withdrawals) {
+        const g = real.find((x) => x.id === w.goalId)!;
+        if (f.byGoal.get(g.id)!.ready && w.amount !== g.target) wrong.push(save);
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+  it('a check that can finish the goal does, and the split still adds up', () => {
+    const mh = mustHitPlan(real, (id) => ({ t1: 886.45, t2: 28 })[id] ?? 0, '2027-01-01').thisCheck;
+    const al = allocateSavings(500, real, start, 1850, '2027-01-01', mh);
+    expect(al.reduce((s, a) => s + a.amount, 0)).toBeCloseTo(500, 6);
+    expect(al.find((a) => a.goalId === 't1')!.amount).toBe(113.55);
+    // and the real transfer lands the same way
+    const got = splitByWeights(
+      500,
+      al.map((a) => ({ goalId: a.goalId, w: a.amount })),
+    );
+    for (const a of al) expect(got.find((x) => x.goalId === a.goalId)!.amount).toBe(a.amount);
+  });
+  it('any mix of cents still adds up to the savings and never overfills a goal', () => {
+    for (let c = 0; c < 400; c++) {
+      const bal = { t1: 700 + ((c * 37.13) % 299), t2: (c * 71.77) % 999, em: (c * 13.31) % 900 } as Record<string, number>;
+      const cs = Object.entries(bal).map(([goalId, v]) => ({ id: goalId, goalId, amount: Math.round(v * 100) / 100, date: '2026-12-18', note: '', paycheckId: null }));
+      const amount = 20 + ((c * 17) % 500);
+      const al = allocateSavings(amount, trips, cs, 1800, '2027-01-01', mustHitPlan(trips, (id) => cs.find((x) => x.goalId === id)!.amount, '2027-01-01').thisCheck);
+      expect(al.reduce((s, a) => s + a.amount, 0)).toBeCloseTo(amount, 6);
+      const dep = splitByWeights(
+        amount,
+        al.map((a) => ({ goalId: a.goalId, w: a.amount })),
+      );
+      for (const a of al) expect(dep.find((x) => x.goalId === a.goalId)!.amount).toBe(a.amount);
+      for (const a of al) {
+        const left = Math.round((trips.find((g) => g.id === a.goalId)!.target - cs.find((x) => x.goalId === a.goalId)!.amount - a.amount) * 100) / 100;
+        expect(left).toBeGreaterThanOrEqual(0); // never a cent more than it needs
+      }
+    }
+  });
+});
+
+it('the same build number with newer fixes counts as an update; the same copy does not', () => {
+  const sha = (x: string) => x.repeat(40);
+  const rel = (n: number, c: string) => ({
+    tag_name: `build-${n}`,
+    name: null,
+    published_at: null,
+    prerelease: true,
+    draft: false,
+    html_url: '',
+    body: `Built from \`b\` at ${sha(c)}.`,
+    assets: [{ name: 'Pebbles.apk', browser_download_url: 'u', size: 1 }],
+  });
+  const list = parseReleases([rel(100, 'b'), rel(99, 'a')], { apk: 'Pebbles.apk', exe: 'x' });
+  expect(findUpdate(list, 100, 'android', sha('a'))?.build).toBe(100);
+  expect(findUpdate(list, 100, 'android', sha('b'))).toBeNull();
+  expect(findUpdate(list, 100, 'android')).toBeNull();
+  expect(findUpdate(list, 101, 'android', sha('a'))).toBeNull();
 });

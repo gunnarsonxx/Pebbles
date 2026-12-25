@@ -2346,3 +2346,41 @@ code {
   width: 15px;
   height: 15px;
 }
+
+/* a bill: name and amount on one line, details under them, then when it's due and Already Paid */
+.bill-row {
+  align-items: flex-start;
+}
+.bill-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.bill-open > span:not(.row) {
+  display: block;
+}
+.bill-open .amount {
+  flex-shrink: 0;
+}
+.link-btn.bill-paid {
+  flex-shrink: 0;
+  font-size: 13px;
+  white-space: nowrap;
+  padding: 6px 0 6px 12px;
+}
+.jump-to {
+  scroll-margin-top: 84px;
+}
+.coverage-math .num {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.coverage-math .row.between {
+  gap: 12px;
+}

@@ -34,7 +34,7 @@ export function mustHitPlan(goals: Goal[], balanceOf: (id: string) => number, pa
   const open = goals
     .filter(isMustHit)
     .map((g) => ({ g, date: g.targetDate as ISODate, remaining: r2(Math.max(0, g.target - balanceOf(g.id))) }))
-    .filter((x) => x.remaining > 0.5)
+    .filter((x) => x.remaining > 0.004)
     .sort((a, b) => a.date.localeCompare(b.date));
   if (!open.length) return { perCheck: 0, lines: [], thisCheck: new Map() };
   // the tightest stretch decides: everything due by a date has to fit in the checks before it

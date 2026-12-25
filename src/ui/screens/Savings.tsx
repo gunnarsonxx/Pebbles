@@ -103,7 +103,7 @@ function GoalsView({ data }: { data: AppData }) {
         </div>
       )}
 
-      {data.plan.mustHit && data.plan.mustHit.short > 0.5 && <ShortfallCard data={data} />}
+      {data.plan.mustHit && data.plan.mustHit.short > 0.004 && <ShortfallCard data={data} />}
 
       <div className="section-title">
         <h2>Emergency Fund</h2>
@@ -170,7 +170,7 @@ function GoalCard({ g, data, open }: { g: Goal; data: AppData; open: (id: string
   // the emergency fund raises itself step by step: its date is for the full fund
   const lv = g.isEmergency && g.autoTarget !== false && data.emergency?.goalId === g.id ? data.emergency.levels : null;
   const emFull = lv?.length && lv[lv.length - 1].amount > g.target ? lv[lv.length - 1].amount : null;
-  const mustShort = must && !!data.plan.mustHit && data.plan.mustHit.short > 0.5;
+  const mustShort = must && !!data.plan.mustHit && data.plan.mustHit.short > 0.004;
   // not fully there by its date at your usual savings (it's spent on the day with whatever it holds)
   const late = !!(g.targetDate && !g.isEmergency && ((f?.ready && f.ready > g.targetDate) || (f?.spent && !f.ready)));
   return (
@@ -586,7 +586,7 @@ function TotalGoalBanner({ data, onEdit }: { data: AppData; onEdit: () => void }
   const left = Math.max(0, t.amount - data.saved);
   const need = checks > 0 ? left / checks : left;
   const done = data.saved >= t.amount;
-  const onTrack = done || projected >= t.amount - 0.5;
+  const onTrack = done || projected >= t.amount - 0.004;
   return (
     <div className="card" style={{ borderLeft: `4px solid var(${onTrack ? '--good' : '--warn'})` }}>
       <div className="row between" style={{ alignItems: 'flex-start' }}>

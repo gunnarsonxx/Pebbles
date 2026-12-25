@@ -38,9 +38,7 @@ export function BillCheckCard({ data }: { data: AppData }) {
           {rows.map((x) => (
             <div key={x.b.id + x.due} className="row between" style={{ padding: '7px 0' }}>
               <span style={{ minWidth: 0 }}>
-                <span className="ellipsis" style={{ display: 'block' }}>
-                  {x.b.name}
-                </span>
+                <span style={{ display: 'block' }}>{x.b.name}</span>
                 <span className="tiny muted">
                   Due {fmtShort(x.due)} · {usd(x.amount)}
                 </span>

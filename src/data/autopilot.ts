@@ -17,7 +17,7 @@ import { yourAmount } from '../core/budget';
 import { today } from '../core/dates';
 import { dedupePaypal, refundAndPayLaterNotes } from '../core/paypal';
 import { findPaycheckDeposit, findSavingsTransfer, moveId, type MoveKey } from '../core/moves';
-import { goalsAccount, interestContributions, syncGoalsWithAccount, type Weight } from '../core/savingsAccount';
+import { goalsAccount, interestContributions, splitByWeights, syncGoalsWithAccount, type Weight } from '../core/savingsAccount';
 import { addDays, diffDays } from '../core/dates';
 import { periodByIndex, periodContaining } from '../core/pay';
 import type { Allocation, PaycheckPlan } from '../core/budget';
@@ -70,7 +70,13 @@ export async function setMove(period: Period, plan: PaycheckPlan, key: MoveKey, 
     const weights = plan.allocations.filter((a) => a.amount > 0);
     const total = weights.reduce((s2, a) => s2 + a.amount, 0);
     const goals = store.list('goals').filter((g) => !g.archived && !g.completedAt);
-    const split = total > 0 ? weights.map((a) => ({ goalId: a.goalId, amount: Math.round(((amount * a.amount) / total) * 100) / 100 })) : goals.slice(0, 1).map((g) => ({ goalId: g.id, amount }));
+    const split =
+      total > 0
+        ? splitByWeights(
+            amount,
+            weights.map((a) => ({ goalId: a.goalId, w: a.amount })),
+          )
+        : goals.slice(0, 1).map((g) => ({ goalId: g.id, amount }));
     if (amount > 0 && !ids.length)
       await store.putMany(
         'contributions',

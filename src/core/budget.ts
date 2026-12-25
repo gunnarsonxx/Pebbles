@@ -270,7 +270,7 @@ export function thingsQueue(goals: Goal[]): Goal[] {
 /** Split a savings amount across goals: emergency fund first, then deadlines, then priority. */
 export function allocateSavings(amount: number, goals: Goal[], contributions: Contribution[], monthlyNeeds: number, _nextPayday: ISODate, mustHit?: Map<string, number>): Allocation[] {
   const active = goals.filter((g) => !g.archived && !g.completedAt);
-  const open = active.map((g) => ({ g, remaining: Math.max(0, g.target - goalBalance(g.id, contributions)) })).filter((x) => x.remaining > 0.5);
+  const open = active.map((g) => ({ g, remaining: Math.max(0, round2(g.target - goalBalance(g.id, contributions))) })).filter((x) => x.remaining > 0.004);
   if (amount <= 0 || !open.length) return [];
   const alloc = new Map<string, { amount: number; reason: string }>();
   const give = (id: string, amt: number, reason: string) => {
@@ -289,11 +289,13 @@ export function allocateSavings(amount: number, goals: Goal[], contributions: Co
       }
     }
 
-  // 0b) "Reach It Sooner": the extra you chose for a goal goes to it first
+  // 0b) "Reach It Sooner": the extra you chose for a goal goes to it first, on top of its usual share
+  const boosted = new Map<string, number>();
   for (const x of open) {
     const b = Math.min(x.g.boost ?? 0, x.remaining, left);
     if (b > 0) {
       give(x.g.id, b, 'Reaching it sooner');
+      boosted.set(x.g.id, b);
       left -= b;
     }
   }
@@ -323,7 +325,7 @@ export function allocateSavings(amount: number, goals: Goal[], contributions: Co
     for (const x of dated) {
       if (left <= 0.004) break;
       const room = x.remaining - (alloc.get(x.g.id)?.amount ?? 0);
-      const amt = Math.min(room / checksUntil(x.g.targetDate as ISODate, _nextPayday), room, left);
+      const amt = Math.min((room + (boosted.get(x.g.id) ?? 0)) / checksUntil(x.g.targetDate as ISODate, _nextPayday), room, left);
       if (amt <= 0) continue;
       give(x.g.id, amt, isMustHit(x.g) ? 'Must be ready by its date' : 'On pace for its date');
       left -= amt;
@@ -338,7 +340,7 @@ export function allocateSavings(amount: number, goals: Goal[], contributions: Co
     const room = x.remaining - (alloc.get(x.g.id)?.amount ?? 0);
     if (room <= 0.004) return 0;
     const checks = x.g.targetDate ? checksUntil(x.g.targetDate, _nextPayday) : 52; // no date: as if two years out
-    return (room / checks) * (x.g.priority === 3 ? 1.25 : x.g.priority === 1 ? 0.75 : 1);
+    return ((room + (boosted.get(x.g.id) ?? 0)) / checks) * (x.g.priority === 3 ? 1.25 : x.g.priority === 1 ? 0.75 : 1);
   };
   for (let round = 0; round < 4 && left > 0.01; round++) {
     const ws = things.map((x) => ({ x, w: pace(x) })).filter((y) => y.w > 0);
@@ -361,22 +363,25 @@ export function allocateSavings(amount: number, goals: Goal[], contributions: Co
     if (room > 0) give(em.g.id, Math.min(room, left), 'Growing to the full emergency fund');
   }
 
-  // round to whole dollars, keeping the total
-  const rows = [...alloc.entries()].map(([goalId, v]) => ({ goalId, amount: Math.floor(v.amount), reason: v.reason, frac: v.amount - Math.floor(v.amount) }));
+  // to the cent, never to whole dollars: a goal gets exactly what it needs, and the shares add up to the savings
+  const rows = [...alloc.entries()].map(([goalId, v]) => {
+    const cents = Math.floor(v.amount * 100 + 1e-6);
+    return { goalId, cents, reason: v.reason, frac: v.amount * 100 - cents, max: Math.round(open.find((x) => x.g.id === goalId)!.remaining * 100) };
+  });
   let diff =
     Math.round(
       Math.min(
         amount,
-        rows.reduce((s, r) => s + r.amount + r.frac, 0),
-      ),
-    ) - rows.reduce((s, r) => s + r.amount, 0);
-  rows.sort((a, b) => b.frac - a.frac);
-  for (const r of rows) {
+        [...alloc.values()].reduce((t, v) => t + v.amount, 0),
+      ) * 100,
+    ) - rows.reduce((t, r) => t + r.cents, 0);
+  for (const r of [...rows].sort((a, b) => b.frac - a.frac)) {
     if (diff <= 0) break;
-    r.amount += 1;
+    if (r.cents >= r.max) continue;
+    r.cents += 1;
     diff--;
   }
-  return rows.filter((r) => r.amount > 0).map(({ goalId, amount: a, reason }) => ({ goalId, amount: a, reason }));
+  return rows.filter((r) => r.cents > 0).map(({ goalId, cents, reason }) => ({ goalId, amount: cents / 100, reason }));
 }
 
 /**
@@ -494,12 +499,12 @@ export function buildPlan(opts: {
   let mhWant = 0;
   const mh = mustHitPlan(goals, (id) => goalBalance(id, contributions), payday);
   const cushion = Math.max(25, net * 0.03);
-  const mustRoom = Math.max(0, floorTo(available - cushion, 1));
+  const mustRoom = Math.max(0, floorTo(available - cushion, 0.01));
   if (mh.perCheck > 0 && available > 0) {
     const want = Math.min(Math.ceil(mh.perCheck), mustRoom);
     mhWant = want;
     if (want > suggested) suggested = want;
-    if (mh.perCheck > mustRoom + 0.5)
+    if (mh.perCheck > mustRoom + 0.004)
       notes.push(`Your must-be-ready goals need ${'$' + mh.perCheck.toFixed(2)} a check, ${'$' + (mh.perCheck - mustRoom).toFixed(2)} more than this check can spare. Savings shows what to trim.`);
   }
   // "Reach It Sooner" boosts come out of spending money, on top of the usual savings
@@ -507,9 +512,9 @@ export function buildPlan(opts: {
     goals.filter((g) => !g.archived && !g.completedAt && (g.boost ?? 0) > 0).reduce((s, g) => s + Math.min(g.boost ?? 0, Math.max(0, g.target - goalBalance(g.id, contributions))), 0),
   );
   if (boosts > 0 && available > suggested) {
-    const add = Math.min(boosts, floorTo(available - suggested, 1));
+    const add = Math.min(boosts, floorTo(available - suggested, 0.01));
     suggested = round2(suggested + add);
-    if (add < boosts - 0.5) notes.push(`Your Reach It Sooner extras only fit ${'$' + add.toFixed(2)} of ${'$' + boosts.toFixed(2)} this check.`);
+    if (add < boosts - 0.004) notes.push(`Your Reach It Sooner extras only fit ${'$' + add.toFixed(2)} of ${'$' + boosts.toFixed(2)} this check.`);
   }
   let savings = suggested;
   if (opts.savingsOverride != null && opts.savingsOverride >= 0) savings = Math.min(Math.max(0, available), opts.savingsOverride);
@@ -608,7 +613,7 @@ export function forecastGoals(opts: {
       // (a payday on the goal's date still adds to it first; it's spent before the next payday)
       if (g.isEmergency || !g.targetDate || g.targetDate >= day || byGoal.get(g.id)!.spent) continue;
       // a full goal spends its target: cents over it (interest shared into it) stay in savings, and a few cents
-      // under it (rounding) don't make the trip cost less; a goal that isn't full spends what it has
+      // under it don't make the trip cost less; a goal that isn't full spends what it has
       const held = round2(bal.get(g.id) ?? 0);
       const amt = held >= g.target - 0.5 ? g.target : held;
       byGoal.get(g.id)!.spent = g.targetDate;
@@ -651,7 +656,7 @@ export function forecastGoals(opts: {
     total += saved;
     deposits += saved;
     for (const g of live) {
-      if ((bal.get(g.id) ?? 0) >= g.target - 0.5) {
+      if ((bal.get(g.id) ?? 0) >= g.target - 0.004) {
         const f = byGoal.get(g.id)!;
         if (!f.ready) f.ready = day;
         if (g.isEmergency) g.completedAt = 1;

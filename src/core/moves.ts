@@ -4,7 +4,7 @@ import { addDays, diffDays } from './dates';
 import { categoryOf } from './categories';
 import type { PaycheckPlan } from './budget';
 import type { Period } from './pay';
-import { round2, usd } from './money';
+import { exactUsd, round2, usd } from './money';
 import type { Goal, ISODate, MoveState, Transaction } from './types';
 
 export type MoveKey = 'save' | 'bills' | 'debt' | 'essentials' | 'spend' | 'bonus' | 'sweep';
@@ -41,10 +41,10 @@ export function paydayMoves(opts: {
   const goalName = (id: string) => goals.find((g) => g.id === id)?.name ?? 'a goal';
   const moves: Move[] = [];
   if (plan.savings > 0) {
-    const split = plan.allocations.map((a) => `${goalName(a.goalId)} ${usd(a.amount, true)}`).join(' · ');
+    const split = plan.allocations.map((a) => `${goalName(a.goalId)} ${exactUsd(a.amount)}`).join(' · ');
     moves.push({
       key: 'save',
-      title: `Move ${usd(plan.savings, true)} to ${savingsName}`,
+      title: `Move ${exactUsd(plan.savings)} to ${savingsName}`,
       detail: split ? `For ${split}` : 'Into savings',
       amount: plan.savings,
       checkable: true,
@@ -55,7 +55,7 @@ export function paydayMoves(opts: {
   if (opts.sweep && opts.sweep.amount > 0) {
     moves.push({
       key: 'sweep',
-      title: `Move ${usd(opts.sweep.amount, true)} Left Over in ${opts.sweep.from} to ${savingsName}`,
+      title: `Move ${exactUsd(opts.sweep.amount)} Left Over in ${opts.sweep.from} to ${savingsName}`,
       detail: 'Grocery, gas and fun money from last check that you didn’t spend. It goes to your goals instead of sitting there.',
       amount: opts.sweep.amount,
       checkable: true,

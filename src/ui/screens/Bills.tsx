@@ -233,39 +233,40 @@ export function BillsView({ data }: { data: AppData }) {
               const paid = soon ? billPaid(b, soon, data.txns, t, data.bills) : false;
               const byHand = !!soon && paidByHand(b, soon);
               return (
-                <div key={b.id} className="list-item" style={{ padding: 0, ...(!b.active || done(b) ? { opacity: 0.5 } : {}) }}>
-                  <button className="row grow" style={{ gap: 12, background: 'none', border: 0, color: 'inherit', textAlign: 'left', padding: '10px 0', minWidth: 0 }} onClick={() => setEditing(b)}>
-                    <CategoryIcon id={b.category} size={34} />
-                    <div className="grow" style={{ minWidth: 0 }}>
-                      <div className="strong ellipsis">{b.name}</div>
-                      <div className="tiny muted">
+                <div key={b.id} className="list-item bill-row" style={!b.active || done(b) ? { opacity: 0.5 } : undefined}>
+                  <CategoryIcon id={b.category} size={34} />
+                  <div className="grow" style={{ minWidth: 0 }}>
+                    <button className="bill-open" onClick={() => setEditing(b)}>
+                      <span className="row between" style={{ gap: 12, alignItems: 'baseline' }}>
+                        <span className="strong">{b.name}</span>
+                        <span className="amount">{usd(b.amount)}</span>
+                      </span>
+                      <span className="tiny muted">
                         {freqLabel(b)}
                         {b.autopay && !b.toRoommate ? ' · autopay' : ''}
                         {b.yourSharePct != null && b.yourSharePct < 100 ? ` · your share ${b.yourSharePct}%` : ''}
                         {b.toRoommate ? ' · paid to roommate' : ''}
-                      </div>
+                      </span>
                       {next && onceAmount(b, next) != null && (
-                        <div className="tiny warn">
+                        <span className="tiny warn">
                           {usd(amountOn(b, next))} on {fmtShort(next)} only
-                        </div>
+                        </span>
                       )}
-                      {soon && (
-                        <div className={`tiny ${paid ? 'good' : 'muted'}`}>
-                          {paid ? `✓ Paid for ${fmtShort(soon)}` : `Next due ${fmtShort(soon)}${upcoming && upcoming.date !== soon ? `, sending ${fmtShort(upcoming.date)}` : ''}`}
-                        </div>
-                      )}
-                    </div>
-                    <div className="amount">{usd(b.amount)}</div>
-                  </button>
-                  {soon && (
-                    <button
-                      className="btn small ghost"
-                      style={{ marginLeft: 8, flexShrink: 0 }}
-                      onClick={() => void saveBill(!paid ? { ...b, paidThrough: soon, notPaidFor: null } : byHand ? { ...b, paidThrough: addDays(soon, -1) } : { ...b, notPaidFor: soon })}
-                    >
-                      {!paid ? 'Already Paid' : byHand ? 'Undo' : 'Not Paid'}
                     </button>
-                  )}
+                    {soon && (
+                      <div className="row between" style={{ gap: 12 }}>
+                        <span className={`tiny ${paid ? 'good' : 'muted'}`}>
+                          {paid ? `✓ Paid for ${fmtShort(soon)}` : `Next due ${fmtShort(soon)}${upcoming && upcoming.date !== soon ? `, sending ${fmtShort(upcoming.date)}` : ''}`}
+                        </span>
+                        <button
+                          className="link-btn tiny bill-paid"
+                          onClick={() => void saveBill(!paid ? { ...b, paidThrough: soon, notPaidFor: null } : byHand ? { ...b, paidThrough: addDays(soon, -1) } : { ...b, notPaidFor: soon })}
+                        >
+                          {!paid ? 'Already Paid' : byHand ? 'Undo' : 'Not Paid'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               );
             })}
@@ -286,7 +287,7 @@ export function BillsView({ data }: { data: AppData }) {
                 <div key={r.key} className="list-item">
                   <CategoryIcon id={r.category} size={34} />
                   <div className="grow" style={{ minWidth: 0 }}>
-                    <div className="strong ellipsis">{r.name}</div>
+                    <div className="strong">{r.name}</div>
                     <div className="tiny muted">
                       {usd(r.amount)} {r.count === 1 ? '· looks like a subscription' : `${r.frequency} · seen ${r.count}×`}
                     </div>
@@ -680,7 +681,7 @@ function SoonCard({ data }: { data: AppData }) {
             <div key={b.bill.id + b.date} className="list-item">
               <CategoryIcon id={b.bill.category} size={34} />
               <div className="grow">
-                <div className="strong ellipsis">{b.bill.toRoommate ? `Send for ${b.bill.name}` : b.bill.name}</div>
+                <div className="strong">{b.bill.toRoommate ? `Send for ${b.bill.name}` : b.bill.name}</div>
                 <RentMath bill={b.bill} bills={data.bills} due={b.due} />
                 <div className="tiny muted">
                   {fmtDay(b.date)} · {relativeDays(b.date, data.today)}

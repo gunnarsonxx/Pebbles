@@ -5,7 +5,8 @@ import type { GoTo } from '../App';
 import { SplitBar } from '../charts';
 import { CategoryIcon, GemIcon } from '../components';
 import { CoverageCard, PastPlanCard } from '../AutopilotCards';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { planShown, wantedPlan } from '../planJump';
 import { isPartnerBill } from '../../core/household';
 import { RoommateCard } from '../RoommateCard';
 import { HouseholdCard } from '../HouseholdCard';
@@ -16,12 +17,22 @@ import { monthlyBillsTotal } from '../../core/budget';
 import { detectRecurring } from '../../core/analytics';
 import { fmtDay, fmtShort, addDays } from '../../core/dates';
 import { FOOD_PLAN_LABEL } from '../../core/food';
-import { usd, pebbles, yourMoney } from '../../core/money';
+import { exactUsd, usd, pebbles, yourMoney } from '../../core/money';
 import { setSavingsOverride } from '../../data/actions';
 
 export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
-  const [back, setBack] = useState(0); // looking at an earlier paycheck's plan
-  const [ahead, setAhead] = useState(false); // the next paycheck's stretch, opened
+  const [back, setBack] = useState(() => (wantedPlan() === 'last' ? 1 : 0)); // looking at an earlier paycheck's plan
+  const [ahead, setAhead] = useState(() => wantedPlan() === 'next'); // the next paycheck's stretch, opened
+  const planRef = useRef<HTMLDivElement>(null);
+  // from Home's Details: go straight to that paycheck's plan
+  useEffect(() => {
+    if (!wantedPlan()) return;
+    const t = setTimeout(() => {
+      planRef.current?.scrollIntoView({ block: 'start' });
+      planShown();
+    }, 60);
+    return () => clearTimeout(t);
+  }, []);
   const { plan, essentials, upcoming } = data;
   const recurring = detectRecurring(data.txns, data.bills, data.today, { thorough: true, dismissed: new Set([...data.dismissed].filter((d) => d.startsWith('bill:')).map((d) => d.slice(5))) }).slice(
     0,
@@ -41,7 +52,7 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
   const mine = yourMoney(plan.essentials, plan.personal);
   const isPayday = data.coverage.nextPayday === data.today;
   const planCard = (
-    <div className="card">
+    <div className="card jump-to" ref={planRef}>
       <div className="card-head">
         <div>
           <div className="eyebrow">Paycheck Plan · {fmtDay(upcoming.period.payday)}</div>
@@ -83,10 +94,10 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
           <div className="row between small">
             <span className="strong">Savings This Check</span>
             <span className="num">
-              {usd(plan.savings, true)}
+              {exactUsd(plan.savings)}
               {override != null && (
                 <button className="btn ghost small" onClick={() => void setSavingsOverride(upcoming.period, upcoming.net, upcoming.gross.gross, null)}>
-                  Use suggestion ({usd(plan.savingsSuggested, true)})
+                  Use suggestion ({exactUsd(plan.savingsSuggested)})
                 </button>
               )}
             </span>
@@ -149,12 +160,12 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
       ) : (
         <>
           <CoverageCard data={data} part="now" />
-          <RoommateCard data={data} />
-          <HouseholdCard data={data} />
-          <TightCard data={data} />
           <button className="link-btn small mt" onClick={() => setBack(1)}>
             See the Plan for Your {fmtShort(lastPayday)} Paycheck
           </button>
+          <RoommateCard data={data} />
+          <HouseholdCard data={data} />
+          <TightCard data={data} />
           <button className="card mt row between" style={{ width: '100%', textAlign: 'left' }} onClick={() => setAhead(!ahead)} aria-expanded={ahead}>
             <div>
               <div className="eyebrow">

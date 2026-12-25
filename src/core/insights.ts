@@ -6,7 +6,7 @@ import { foodPlanMonthly, FOOD_PLAN_LABEL, inflationSinceReference } from './foo
 import { goalBalance, monthlyBillsTotal, monthlyEquivalent, threePaycheckMonths } from './budget';
 import { cleanMerchant } from './statements';
 import { isCanada } from './canada';
-import { round2, usd } from './money';
+import { exactUsd, round2, usd } from './money';
 import type { Bill, Contribution, Goal, ISODate, MarketData, Settings, Transaction } from './types';
 
 export type InsightKind = 'info' | 'save' | 'quit' | 'keep' | 'cut' | 'heads_up' | 'win';
@@ -268,7 +268,7 @@ export function generateInsights(i: InsightInput): Insight[] {
         id: 'emergency-month',
         kind: 'win',
         title: 'One Full Month of Bills Is Covered',
-        body: `Your ${emergency.name} holds ${usd(bal, true)}, enough for a month of bills. Pebbles raised the goal to the full emergency fund (${settings.budget.emergencyMonths} months) and keeps a steady share going there; the rest of your savings goes to your other goals.`,
+        body: `Your ${emergency.name} holds ${exactUsd(bal)}, enough for a month of bills. Pebbles raised the goal to the full emergency fund (${settings.budget.emergencyMonths} months) and keeps a steady share going there; the rest of your savings goes to your other goals.`,
         monthlyImpact: 0,
         priority: 35,
       });

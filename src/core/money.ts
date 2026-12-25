@@ -9,7 +9,7 @@ export function roundTo(n: number, step: number): number {
 
 export function floorTo(n: number, step: number): number {
   if (!step || step <= 0) return round2(n);
-  return Math.floor(n / step) * step;
+  return round2(Math.floor(n / step + 1e-9) * step);
 }
 
 const fmt2 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -27,6 +27,11 @@ export function yourMoney(essentials: number, personal: number): { total: number
 export function usd(n: number, whole = false): string {
   const v = Object.is(n, -0) ? 0 : n;
   return whole ? fmt0.format(Math.round(v)) : fmt2.format(round2(v));
+}
+
+/** $270, or $113.55 when there are cents: short, but never a rounded number. */
+export function exactUsd(n: number): string {
+  return usd(n, Number.isInteger(round2(n)));
 }
 
 /** +$12.00 / −$12.00 with a real minus sign */
