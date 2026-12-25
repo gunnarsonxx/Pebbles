@@ -1,9 +1,9 @@
 import { useState, useSyncExternalStore } from 'react';
 import { COMMUNITY } from '../../core/edition';
-import { Link2, Plug, Plus, RefreshCw, TriangleAlert, Unlink } from 'lucide-react';
+import { Link2, Plug, Plus, RefreshCw, TriangleAlert } from 'lucide-react';
 import type { AppData } from '../../data/useData';
-import { Field, FoldCard, NumberInput, Sheet, ToggleRow, TextInput, useConfirm, useToast } from '../components';
-import { bankLog, connectBank, cancelConnect, disconnectBank, plaidCreds, syncAllBanks, syncBank } from '../../data/bank';
+import { Field, FoldCard, NumberInput, Sheet, ToggleRow, TextInput, useToast } from '../components';
+import { bankLog, connectBank, cancelConnect, plaidCreds, syncAllBanks, syncBank } from '../../data/bank';
 import { store } from '../../data/store';
 import { usd } from '../../core/money';
 import { today } from '../../core/dates';
@@ -12,7 +12,6 @@ import type { Account, BankLink } from '../../core/types';
 
 export function AccountsView({ data, openSettings }: { data: AppData; openSettings: () => void }) {
   const toast = useToast();
-  const ask = useConfirm();
   const [status, setStatus] = useState<string | null>(null);
   const [editing, setEditing] = useState<Account | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -80,15 +79,12 @@ export function AccountsView({ data, openSettings }: { data: AppData; openSettin
                       <div className="strong" style={{ fontSize: 18, fontFamily: 'var(--font-serif)' }}>
                         {l.institution}
                       </div>
-                      <div className="tiny muted">
-                        {l.lastSync ? `Updated ${new Date(l.lastSync).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}` : 'Waiting for first update'}
-                      </div>
                     </div>
                   </div>
                   <div className="row">
                     <button
-                      className="icon-btn"
-                      aria-label="Refresh"
+                      className="icon-btn sm"
+                      aria-label={`Refresh ${l.institution}`}
                       onClick={() =>
                         void syncBank(l)
                           .then(() => toast(`${l.institution} refreshed`))
@@ -96,15 +92,6 @@ export function AccountsView({ data, openSettings }: { data: AppData; openSettin
                       }
                     >
                       <RefreshCw />
-                    </button>
-                    <button
-                      className="icon-btn"
-                      aria-label="Disconnect"
-                      onClick={async () => {
-                        if (await ask({ title: `Disconnect ${l.institution}?`, body: 'Transactions already in Pebbles stay.', confirm: 'Disconnect', danger: true })) await disconnectBank(l);
-                      }}
-                    >
-                      <Unlink />
                     </button>
                   </div>
                 </div>
@@ -144,6 +131,21 @@ export function AccountsView({ data, openSettings }: { data: AppData; openSettin
             title="Connection Status"
             summary={failing ? `${failing.institution} needs you to sign in again` : `${data.links.length} bank${data.links.length === 1 ? '' : 's'} connected`}
           >
+            {data.links.map((l) => (
+              <div key={l.id} className="row between small" style={{ padding: '5px 0' }}>
+                <span className="strong">{l.institution}</span>
+                <span className={l.error ? 'warn' : 'muted'}>
+                  {l.error
+                    ? 'Sign in again'
+                    : l.lastSync
+                      ? `Updated ${new Date(l.lastSync).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`
+                      : 'Waiting for first update'}
+                </span>
+              </div>
+            ))}
+            <button className="link-btn small" style={{ margin: '6px 0 10px' }} onClick={openSettings}>
+              Disconnect a Bank
+            </button>
             {entries.length ? (
               <div className="list">
                 {entries.slice(0, 10).map((e, i) => (

@@ -111,7 +111,7 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
           {n}
         </p>
       ))}
-      <WhyLine data={data} only={['bills', 'savings']} />
+      <WhyLine data={data} only={data.coverage.bills ? ['savings'] : ['bills', 'savings']} />
       {plan.allocations.length > 0 && (
         <div className="mt">
           <div className="eyebrow" style={{ marginBottom: 4 }}>

@@ -1,7 +1,7 @@
 // "Field notes": plain-language suggestions generated from your own data.
 import { addMonths, diffDays, fmtMonth, monthKey } from './dates';
 import { categoryOf } from './categories';
-import { averageCategory, detectRecurring, paysKnownBill, recentFullMonths, summarizeMonth } from './analytics';
+import { averageCategory, detectRecurring, paysKnownBill, recentFullMonths, summarizeMonth, withRentAsBill } from './analytics';
 import { foodPlanMonthly, FOOD_PLAN_LABEL, inflationSinceReference } from './food';
 import { goalBalance, monthlyBillsTotal, monthlyEquivalent, threePaycheckMonths } from './budget';
 import { cleanMerchant } from './statements';
@@ -37,7 +37,8 @@ export interface InsightInput {
 
 export function generateInsights(i: InsightInput): Insight[] {
   const out: Insight[] = [];
-  const { txns, settings, asOf } = i;
+  const { settings, asOf } = i;
+  const txns = withRentAsBill(i.txns, i.bills);
   const current = monthKey(asOf);
   const months = recentFullMonths(txns, current, 3);
   const last = months[0];

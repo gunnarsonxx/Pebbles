@@ -104,6 +104,13 @@ export function paysKnownBill(t: Transaction, b: Bill): boolean {
   return pat.length >= 3 && t.description.toUpperCase().includes(pat) && Math.abs(paid - b.amount) <= Math.max(2, b.amount * 0.25);
 }
 
+/** Rent you send a roommate by Venmo counts as rent, not as money sent to people. A category you picked yourself stays. */
+export function withRentAsBill(txns: Transaction[], bills: Bill[]): Transaction[] {
+  const rents = bills.filter((b) => b.active && b.toRoommate);
+  if (!rents.length) return txns;
+  return txns.map((t) => (t.category === 'p2p' && t.amount < 0 && rents.some((b) => paysKnownBill(t, b)) ? { ...t, category: 'housing' } : t));
+}
+
 /**
  * Bills hiding in your statements. The normal scan wants a steady amount on a steady schedule;
  * `thorough` also catches bills whose amount moves (utilities), slightly irregular dates, monthly

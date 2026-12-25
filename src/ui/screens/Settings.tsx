@@ -137,7 +137,7 @@ export function SettingsScreen({ data, section, open }: { data: AppData; section
         <>
           <SetupGuide s={s} />
           <ChecksCard />
-          <BankSettings s={s} set={set} />
+          <BankSettings s={s} set={set} links={data.links} />
           <ImportCard data={data} />
           <GroceryPriceSettings s={s} set={set} />
           <GasStationSettings s={s} set={set} />

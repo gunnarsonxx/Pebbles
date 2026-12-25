@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { AppData } from '../../data/useData';
 import type { GoTo } from '../App';
 import { Segmented } from '../components';
@@ -39,6 +40,7 @@ export function BudgetScreen({ data, go, view, setView }: { data: AppData; go: G
 
 /** Field notes: ways to save and habits to keep or quit, plus how you compare to what experts suggest. */
 function NotesView({ data }: { data: AppData }) {
+  const [more, setMore] = useState(false);
   const at = (w: 'ahead' | 'week' | 'month') => data.insights.filter((n) => (n.when ?? 'month') === w);
   const groups = (
     [
@@ -58,7 +60,12 @@ function NotesView({ data }: { data: AppData }) {
           {groups.map(([title, items]) => (
             <div key={title} className="card">
               <div className="eyebrow">{title}</div>
-              <InsightList items={items} />
+              <InsightList items={title === 'The Bigger Picture' && !more ? items.slice(0, 3) : items} />
+              {title === 'The Bigger Picture' && items.length > 3 && (
+                <button className="link-btn small mt-s" onClick={() => setMore(!more)}>
+                  {more ? 'Show Less' : `Show ${items.length - 3} More`}
+                </button>
+              )}
             </div>
           ))}
         </div>

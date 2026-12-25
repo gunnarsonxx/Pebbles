@@ -2312,3 +2312,29 @@ svg.spin {
 code {
   overflow-wrap: anywhere;
 }
+
+.money-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  text-align: center;
+}
+.money-row > div + div {
+  border-left: 1px solid var(--line);
+}
+.money-row .num {
+  margin-top: 2px;
+  font-size: 21px;
+  font-weight: 700;
+}
+.money-note {
+  margin-top: 10px;
+  text-align: center;
+}
+.icon-btn.sm {
+  width: 32px;
+  height: 32px;
+}
+.icon-btn.sm svg {
+  width: 15px;
+  height: 15px;
+}

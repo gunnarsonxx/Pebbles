@@ -593,7 +593,7 @@ export function CoverageCard({ data, part }: { data: AppData; part?: 'now' | 'ah
 
       {showNow && sp && (
         <>
-          <div className="eyebrow mt">Spending Until {next}</div>
+          <div className="eyebrow mt">{isToday ? 'Spending Before Today’s Check' : `Spending Until ${next}`}</div>
           <div className="coverage-math mt-s">
             <div className="row between small">
               <span>{name(sp.account)} now</span>
@@ -604,7 +604,9 @@ export function CoverageCard({ data, part }: { data: AppData; part?: 'now' | 'ah
           <p className="small ink2" style={{ margin: '8px 0 0' }}>
             {sp.balance < 0
               ? `${sp.account.name} is overdrawn. Move ${usd(-sp.balance, true)} in to bring it back to $0.`
-              : `All yours until ${next}, groceries and gas included. Buy them whenever you need to.`}
+              : isToday
+                ? 'Your share of today’s check goes on top of this.'
+                : `All yours until ${next}, groceries and gas included. Buy them whenever you need to.`}
           </p>
         </>
       )}

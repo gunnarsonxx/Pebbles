@@ -3,7 +3,7 @@ import { cashDates, forecastGoals } from './budget';
 import { billsLedger, comingOut, coverage, steadyBillsPlan } from './coverage';
 import { billsCalendar } from './ics';
 import { addDays } from './dates';
-import { detectRecurring } from './analytics';
+import { detectRecurring, summarizeMonth, withRentAsBill } from './analytics';
 import { debtPlan, owedNow } from './debt';
 import { householdPlan, withPartner } from './household';
 import { tightCheck } from './tight';
@@ -223,5 +223,18 @@ describe('new bills are only ones you do not have', () => {
   });
   it('still offers the second Lemonade bill when only one is entered', () => {
     expect(scan([rent(), bill('Lemonade', 9, 12)]).some((x) => /Lemonade.* 14$/.test(x))).toBe(true);
+  });
+});
+
+describe('rent sent by Venmo in Spending', () => {
+  const tx = (amount: number, category = 'p2p', description = 'VENMO PAYMENT') =>
+    ({ id: `${description}${amount}${category}`, accountId: 'a', date: '2026-12-01', description, merchant: '', amount, category, importId: null, excluded: false, note: '' }) as Transaction;
+  it('counts under bills, and nothing else moves', () => {
+    const raw = [tx(-740), tx(-25), tx(-800, 'dining'), tx(-60, 'groceries', 'KING SOOPERS')];
+    const s = summarizeMonth(withRentAsBill(raw, [rent()]), '2026-12');
+    expect(s.byCategory).toEqual({ housing: 740, p2p: 25, dining: 800, groceries: 60 });
+    expect(s.byGroup.bills).toBe(740);
+    expect(s.spending).toBe(summarizeMonth(raw, '2026-12').spending);
+    expect(withRentAsBill(raw, [bill('Rent', 900, 1)])).toEqual(raw);
   });
 });

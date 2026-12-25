@@ -3,7 +3,7 @@ import { CalendarPlus, ChevronLeft, ChevronRight, Landmark, ReceiptText, Search 
 import type { AppData } from '../../data/useData';
 import { CategoryBars, MonthBars } from '../charts';
 import { CategoryIcon, Empty, Field, FoldCard, Sheet, ToggleRow, TextInput, useToast } from '../components';
-import { summarizeMonth, monthsWithData } from '../../core/analytics';
+import { summarizeMonth, monthsWithData, withRentAsBill } from '../../core/analytics';
 import { addMonths, fmtDay, fmtMonth, monthKey } from '../../core/dates';
 import { CATEGORIES, categoryOf, GROUP_LABEL, type CategoryGroup } from '../../core/categories';
 import { usd } from '../../core/money';
@@ -57,14 +57,15 @@ export function TransactionsView({ data, openImport }: { data: AppData; openImpo
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [showAll, setShowAll] = useState(false);
 
-  const sum = useMemo(() => summarizeMonth(data.txns, month), [data.txns, month]);
+  const txns = useMemo(() => withRentAsBill(data.txns, data.bills), [data.txns, data.bills]);
+  const sum = useMemo(() => summarizeMonth(txns, month), [txns, month]);
   const series = useMemo(
     () =>
       Array.from({ length: 6 }, (_, k) => addMonths(thisMonth, k - 5)).map((m) => {
-        const s = summarizeMonth(data.txns, m);
+        const s = summarizeMonth(txns, m);
         return { month: m, income: s.income, spending: s.spending };
       }),
-    [data.txns, thisMonth],
+    [txns, thisMonth],
   );
 
   const groups: CategoryGroup[] = ['bills', 'essentials', 'personal'];
@@ -76,13 +77,17 @@ export function TransactionsView({ data, openImport }: { data: AppData; openImpo
       return { id, label: c.name, value, color: GROUP_COLOR[c.group], icon: <CategoryIcon id={id} size={22} /> };
     });
 
-  const monthTxns = data.txns.filter((t) => monthKey(t.date) === month);
+  const monthTxns = txns.filter((t) => monthKey(t.date) === month);
   const filtered = monthTxns.filter((t) => (!catFilter || t.category === catFilter) && (!query || (t.description + ' ' + t.merchant).toLowerCase().includes(query.toLowerCase())));
   const visible = showAll ? filtered : filtered.slice(0, 60);
   const byDay = [...visible.reduce((m, t) => m.set(t.date, [...(m.get(t.date) ?? []), t]), new Map<string, Transaction[]>())];
   const synced = Math.max(0, ...data.links.map((l) => l.lastSync ?? 0));
   const checked = synced ? ` · checked ${new Date(synced).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : '';
-  const merchants = topMerchants(data.txns, month, 5);
+  const merchants = topMerchants(
+    txns.filter((t) => t.category !== 'housing'),
+    month,
+    5,
+  );
 
   if (!data.txns.length) {
     return (
@@ -115,15 +120,13 @@ export function TransactionsView({ data, openImport }: { data: AppData; openImpo
         </div>
       </div>
 
-      <div className="grid three">
-        <Stat label="Money In" value={usd(sum.income, true)} />
-        <Stat label="Money Out" value={usd(sum.spending, true)} />
-        <Stat
-          label={sum.net >= 0 ? 'Kept' : 'Overspent'}
-          value={usd(Math.abs(sum.net), true)}
-          tone={sum.net >= 0 ? 'good' : 'bad'}
-          sub={sum.saved > 0 ? `${usd(sum.saved, true)} moved to savings` : undefined}
-        />
+      <div className="card">
+        <div className="money-row">
+          <Stat label="Money In" value={usd(sum.income, true)} />
+          <Stat label="Money Out" value={usd(sum.spending, true)} />
+          <Stat label={sum.net >= 0 ? 'Kept' : 'Overspent'} value={usd(Math.abs(sum.net), true)} tone={sum.net >= 0 ? 'good' : 'bad'} />
+        </div>
+        {sum.saved > 0 && <div className="tiny muted money-note">{usd(sum.saved, true)} moved to savings</div>}
       </div>
 
       <div className="grid two mt">
@@ -207,7 +210,12 @@ export function TransactionsView({ data, openImport }: { data: AppData; openImpo
                 <span className="num">{usd(list.filter((t) => !t.excluded).reduce((x, t) => x + t.amount, 0))}</span>
               </div>
               {list.map((t) => (
-                <button key={t.id} className="list-item" style={{ width: '100%', color: 'inherit', textAlign: 'left', padding: '8px 0' }} onClick={() => setEditing(t)}>
+                <button
+                  key={t.id}
+                  className="list-item"
+                  style={{ width: '100%', color: 'inherit', textAlign: 'left', padding: '8px 0' }}
+                  onClick={() => setEditing(data.txns.find((x) => x.id === t.id) ?? t)}
+                >
                   <CategoryIcon id={t.category} size={34} />
                   <div className="grow" style={{ minWidth: 0 }}>
                     <div className="strong ellipsis">{t.merchant || t.description}</div>
@@ -239,14 +247,11 @@ export function TransactionsView({ data, openImport }: { data: AppData; openImpo
   );
 }
 
-function Stat({ label, value, tone, sub }: { label: string; value: string; tone?: 'good' | 'bad'; sub?: string }) {
+function Stat({ label, value, tone }: { label: string; value: string; tone?: 'good' | 'bad' }) {
   return (
-    <div className="card">
-      <div className="eyebrow">{label}</div>
-      <div className={`big-number ${tone ?? ''}`} style={{ marginTop: 4 }}>
-        {value}
-      </div>
-      {sub && <div className="tiny muted">{sub}</div>}
+    <div>
+      <div className="tiny muted strong">{label}</div>
+      <div className={`num ${tone ?? ''}`}>{value}</div>
     </div>
   );
 }

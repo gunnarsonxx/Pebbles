@@ -1,16 +1,18 @@
 import { useState } from 'react';
 import { isCanada } from '../../core/canada';
 import { Fuel, Landmark, Store } from 'lucide-react';
-import { Field, Segmented, TextInput, useToast } from '../components';
+import { Field, Segmented, TextInput, useConfirm, useToast } from '../components';
 import { findKrogerStores, refreshStorePrices } from '../../data/groceryActions';
 import type { KrogerLocation } from '../../core/kroger';
-import type { Settings } from '../../core/types';
+import { disconnectBank } from '../../data/bank';
+import type { BankLink, Settings } from '../../core/types';
 import { krogerStoresOf } from '../../core/defaults';
 import { ANDROID_PACKAGE, COMMUNITY, PRICE_STORE_SHORT } from '../../core/edition';
 
 type SetFn = (f: (s: Settings) => Settings) => void;
 
-export function BankSettings({ s, set }: { s: Settings; set: SetFn }) {
+export function BankSettings({ s, set, links }: { s: Settings; set: SetFn; links: BankLink[] }) {
+  const ask = useConfirm();
   const i = s.integrations;
   const up = (patch: Partial<Settings['integrations']>) => set((x) => ({ ...x, integrations: { ...x.integrations, ...patch } }));
   return (
@@ -19,6 +21,23 @@ export function BankSettings({ s, set }: { s: Settings; set: SetFn }) {
         <Landmark />
         <h2 className="grow">Bank Connections</h2>
       </div>
+      {links.length > 0 && (
+        <div className="list" style={{ marginBottom: 14 }}>
+          {links.map((l) => (
+            <div key={l.id} className="row between" style={{ padding: '6px 0' }}>
+              <span className="strong">{l.institution}</span>
+              <button
+                className="btn small"
+                onClick={async () => {
+                  if (await ask({ title: `Disconnect ${l.institution}?`, body: 'Transactions already in Pebbles stay.', confirm: 'Disconnect', danger: true })) await disconnectBank(l);
+                }}
+              >
+                Disconnect
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="col gap-l">
         <p className="small ink2">
           Pebbles connects to your banks (checking, cards, and a savings account like {COMMUNITY ? 'Ally or SoFi' : 'Marcus'}) through Plaid, the same service many banking apps use. Plaid’s Trial plan
