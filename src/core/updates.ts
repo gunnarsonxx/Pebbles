@@ -12,7 +12,6 @@ export interface ReleaseAsset {
 
 export interface ReleaseInfo {
   build: number;
-  commit: string | null; // what it was built from
   tag: string;
   name: string;
   publishedAt: string;
@@ -37,7 +36,6 @@ interface GhRelease {
   prerelease: boolean;
   draft: boolean;
   html_url: string;
-  body?: string | null;
   assets: GhAsset[];
 }
 
@@ -54,7 +52,6 @@ export function parseReleases(json: unknown, names: { apk: string; exe: string }
     .filter((r) => !r.draft && /^build-\d+$/.test(r.tag_name))
     .map((r) => ({
       build: Number(r.tag_name.slice(6)),
-      commit: r.body?.match(/ at ([0-9a-f]{40})\b/)?.[1] ?? null,
       tag: r.tag_name,
       name: r.name ?? r.tag_name,
       publishedAt: r.published_at ?? '',
@@ -66,10 +63,10 @@ export function parseReleases(json: unknown, names: { apk: string; exe: string }
     .sort((a, b) => b.build - a.build);
 }
 
-/** The newest release that has a download for this platform and is newer than `current` (or the same build with fixes since). */
-export function findUpdate(releases: ReleaseInfo[], current: number, platform: 'android' | 'desktop' | 'web', commit = ''): ReleaseInfo | null {
+/** The newest release that has a download for this platform and is newer than `current`. */
+export function findUpdate(releases: ReleaseInfo[], current: number, platform: 'android' | 'desktop' | 'web'): ReleaseInfo | null {
   for (const r of releases) {
-    if (r.build < current || (r.build === current && (!commit || !r.commit || r.commit === commit))) return null;
+    if (r.build <= current) return null;
     if (platform === 'android' && r.apk) return r;
     if (platform === 'desktop' && r.exe) return r;
     if (platform === 'web') return r;

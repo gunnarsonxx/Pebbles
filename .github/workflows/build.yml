@@ -15,10 +15,6 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
-# The build number people see is the run number minus this. Raise it by one to send fixes out as the same build.
-env:
-  BUILD_OFFSET: 1
-
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -39,9 +35,6 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     steps:
-      - name: Build number
-        shell: bash
-        run: echo "PEBBLES_BUILD=$((GITHUB_RUN_NUMBER - BUILD_OFFSET))" >> "$GITHUB_ENV"
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
@@ -100,9 +93,6 @@ jobs:
     needs: test
     runs-on: windows-latest
     steps:
-      - name: Build number
-        shell: bash
-        run: echo "PEBBLES_BUILD=$((GITHUB_RUN_NUMBER - BUILD_OFFSET))" >> "$GITHUB_ENV"
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
@@ -111,7 +101,7 @@ jobs:
       - run: npm ci
       - name: Stamp version
         shell: bash
-        run: npm version "1.0.${{ env.PEBBLES_BUILD }}" --no-git-tag-version --allow-same-version
+        run: npm version "1.0.${{ github.run_number }}" --no-git-tag-version --allow-same-version
       - run: npm run desktop:dist
       - name: Collect installer
         shell: bash
@@ -136,9 +126,6 @@ jobs:
     needs: [android, windows]
     runs-on: ubuntu-latest
     steps:
-      - name: Build number
-        shell: bash
-        run: echo "PEBBLES_BUILD=$((GITHUB_RUN_NUMBER - BUILD_OFFSET))" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v4
         with:
           path: out
@@ -146,9 +133,9 @@ jobs:
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: build-${{ env.PEBBLES_BUILD }}
+          tag_name: build-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
-          name: Pebbles build ${{ env.PEBBLES_BUILD }}
+          name: Pebbles build ${{ github.run_number }}
           prerelease: ${{ github.ref != 'refs/heads/main' }}
           make_latest: false
           body: |
@@ -183,7 +170,7 @@ jobs:
           prerelease: false
           make_latest: true
           body: |
-            The newest Pebbles, updated with every build (now build ${{ env.PEBBLES_BUILD }}).
+            The newest Pebbles, updated with every build (now build ${{ github.run_number }}).
 
             **Pebbles Community** (for everyone):
             - Android: https://github.com/gunnarsonxx/Pebbles/releases/download/latest/Pebbles-Community.apk

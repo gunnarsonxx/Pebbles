@@ -8,6 +8,16 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: 14,
+    date: '2026-12-25',
+    title: 'Goals to the cent, and bills named your way',
+    items: [
+      'Savings goals are never rounded: each one fills to its exact amount, and dates follow.',
+      'Rename a bill to anything you like in Budget → Bills. Pebbles still finds its payments.',
+      'Bill names show in full, and Details on Home goes straight to that paycheck’s plan.',
+    ],
+  },
+  {
     id: 13,
     date: '2026-12-24',
     title: 'Build 100: a big one',

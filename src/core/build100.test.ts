@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { allocateSavings, cashDates, forecastGoals } from './budget';
 import { mustHitPlan } from './goalpace';
 import { splitByWeights } from './savingsAccount';
-import { findUpdate, parseReleases } from './updates';
 import { billsLedger, comingOut, coverage, steadyBillsPlan } from './coverage';
 import { billsCalendar } from './ics';
 import { addDays } from './dates';
@@ -355,23 +354,4 @@ describe('the last cents of a goal', () => {
       }
     }
   });
-});
-
-it('the same build number with newer fixes counts as an update; the same copy does not', () => {
-  const sha = (x: string) => x.repeat(40);
-  const rel = (n: number, c: string) => ({
-    tag_name: `build-${n}`,
-    name: null,
-    published_at: null,
-    prerelease: true,
-    draft: false,
-    html_url: '',
-    body: `Built from \`b\` at ${sha(c)}.`,
-    assets: [{ name: 'Pebbles.apk', browser_download_url: 'u', size: 1 }],
-  });
-  const list = parseReleases([rel(100, 'b'), rel(99, 'a')], { apk: 'Pebbles.apk', exe: 'x' });
-  expect(findUpdate(list, 100, 'android', sha('a'))?.build).toBe(100);
-  expect(findUpdate(list, 100, 'android', sha('b'))).toBeNull();
-  expect(findUpdate(list, 100, 'android')).toBeNull();
-  expect(findUpdate(list, 101, 'android', sha('a'))).toBeNull();
 });

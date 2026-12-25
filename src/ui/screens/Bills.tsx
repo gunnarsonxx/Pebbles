@@ -1,3 +1,4 @@
+import { keepTracking } from '../../core/billnames';
 import { useMemo, useRef, useState } from 'react';
 import { COMMUNITY } from '../../core/edition';
 import { CalendarPlus, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Plus, ReceiptText, Search, Wallet } from 'lucide-react';
@@ -393,7 +394,7 @@ export function billFromTransaction(t: Transaction): Bill {
     amount: Math.abs(t.amount),
     dueDay: Number(t.date.slice(8, 10)),
     category: categoryOf(t.category).group === 'bills' ? t.category : t.category === 'p2p' ? 'housing' : 'subscriptions',
-    matchPattern: name.toUpperCase().split(' ').slice(0, 2).join(' '),
+    matchPattern: name.replace(/,/g, '').toUpperCase().split(' ').slice(0, 2).join(' '),
     toRoommate: t.category === 'p2p' ? true : undefined,
   });
 }
@@ -408,6 +409,8 @@ export function BillSheet({ bill, onClose, steadyIf }: { bill: Bill; onClose: ()
   const isNew = !store.get('bills', bill.id);
   const billCats = CATEGORIES.filter((c) => c.group === 'bills' || ['transport', 'health', 'pets', 'household'].includes(c.id));
   const split = b.yourSharePct != null && b.yourSharePct < 100;
+  // call it anything: what its payments look like on statements stays the same
+  const renamed = !isNew && !!b.name.trim() && keepTracking(bill, b, []) !== b;
   return (
     <Sheet
       title={isNew ? 'New Bill' : 'Edit Bill'}
@@ -431,7 +434,8 @@ export function BillSheet({ bill, onClose, steadyIf }: { bill: Bill; onClose: ()
             onClick={async () => {
               // a new utility bill: ask for its amount each month from next month on (you just entered this one)
               const auto = b.amountReminder === undefined && looksVariable(b) ? { amountReminder: { day: 9, time: '10:00', doneMonth: ym(new Date()) } } : {};
-              await saveBill({ ...b, ...auto, name: b.name.trim() });
+              const named = { ...b, ...auto, name: b.name.trim() };
+              await saveBill(isNew ? named : keepTracking(bill, named, store.list('transactions')));
               // sending rent on a different day changes what the Bills account needs: work the top-up out fresh
               if ((b.sendDaysLate ?? 0) !== (bill.sendDaysLate ?? 0)) await saveSettings((x) => ({ ...x, budget: { ...x.budget, billsTopUp: null } }));
               onClose();
@@ -443,7 +447,7 @@ export function BillSheet({ bill, onClose, steadyIf }: { bill: Bill; onClose: ()
       }
     >
       <div className="col gap-l">
-        <Field label="Name">
+        <Field label="Name" hint={renamed ? `Payments are still found as “${bill.name}”` : undefined}>
           <TextInput value={b.name} onChange={(v) => setB({ ...b, name: v })} placeholder={COMMUNITY ? 'Rent, electric, phone…' : 'Rent, Colorado Springs Utilities, phone…'} autoFocus={!bill.name} />
         </Field>
         <Segmented

@@ -3,6 +3,7 @@
 //    next check has to top it up for everything due before the check after that.
 //  • the Spending account is for everything else: what's in it, minus groceries and gas until
 //    payday, is what's yours. Bills money is never counted as spending money.
+import { showsUpIn } from './billnames';
 import { amountOn, billDueDates, cashDates, lateFeeDays, roommateTransfer, yourAmount } from './budget';
 import { PAY_APPS } from './analytics';
 import { addDays, diffDays, addMonths } from './dates';
@@ -142,8 +143,7 @@ function billFit(t: Transaction, b: Bill, bills: Bill[], due?: ISODate): number 
   const once = due ? [] : [...(b.pastOff ?? []), ...(b.oneOff ? [b.oneOff] : [])].map((x) => cashAmount(b, bills, x.due));
   const expected = once.reduce((x, y) => (Math.abs(amt - y) < Math.abs(amt - x) ? y : x), usual);
   const off = expected > 0 ? Math.abs(amt - expected) / expected : 1;
-  const pat = (b.matchPattern || b.name).toUpperCase();
-  if (pat.length >= 3 && t.description.toUpperCase().includes(pat)) return off;
+  if (showsUpIn(b, t.description)) return off;
   if (expected <= 0 || Math.abs(amt - expected) > Math.max(0.5, expected * 0.02)) return null;
   return t.category === b.category || (!!b.toRoommate && PAY_APPS.test(t.description)) ? 1 + off : null;
 }

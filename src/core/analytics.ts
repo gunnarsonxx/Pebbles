@@ -1,3 +1,4 @@
+import { showsUpIn } from './billnames';
 import { addMonths, diffDays, monthKey } from './dates';
 import { categoryOf, type CategoryGroup } from './categories';
 import { merchantKey, cleanMerchant } from './statements';
@@ -100,8 +101,7 @@ export function paysKnownBill(t: Transaction, b: Bill): boolean {
   if (!b.active) return false;
   const paid = -t.amount;
   if (b.toRoommate && PAY_APPS.test(t.description)) return paid >= b.amount * 0.5 && paid <= b.amount * 1.05; // less when their part of split bills came off
-  const pat = (b.matchPattern || b.name).toUpperCase();
-  return pat.length >= 3 && t.description.toUpperCase().includes(pat) && Math.abs(paid - b.amount) <= Math.max(2, b.amount * 0.25);
+  return showsUpIn(b, t.description) && Math.abs(paid - b.amount) <= Math.max(2, b.amount * 0.25);
 }
 
 /** Rent you send a roommate by Venmo counts as rent, not as money sent to people. A category you picked yourself stays. */
@@ -146,7 +146,7 @@ export function detectRecurring(txns: Transaction[], bills: Bill[] = [], asOf?: 
       const only = list[0];
       if (!thorough || !BILL_NAMES.test(only.description) || diffDays(asOf ?? only.date, only.date) > 40) continue;
       const name = cleanMerchant(only.description);
-      if (bills.some((b) => b.active && (b.name.toLowerCase() === name.toLowerCase() || (b.matchPattern && only.description.toUpperCase().includes(b.matchPattern.toUpperCase()))))) continue;
+      if (bills.some((b) => b.active && (b.name.toLowerCase() === name.toLowerCase() || (b.matchPattern && showsUpIn(b, only.description))))) continue;
       out.push({
         key,
         name,
@@ -177,7 +177,7 @@ export function detectRecurring(txns: Transaction[], bills: Bill[] = [], asOf?: 
     // stale: hasn't happened in 2+ cycles
     if (diffDays(latest, last.date) > avgGap * 2 + 5) continue;
     const name = cleanMerchant(last.description);
-    if (bills.some((b) => b.active && b.matchPattern && last.description.toUpperCase().includes(b.matchPattern.toUpperCase()))) continue;
+    if (bills.some((b) => b.active && b.matchPattern && showsUpIn(b, last.description))) continue;
     if (bills.some((b) => b.active && b.name.toLowerCase() === name.toLowerCase())) continue;
     out.push({
       key,
@@ -204,8 +204,7 @@ export const PAY_APPS = /VENMO|ZELLE|CASH ?APP|SQUARE CASH|PAYPAL|APPLE CASH/i;
  */
 export function matchesBill(t: Transaction, b: Bill, expected?: number): boolean {
   if (t.amount >= 0) return false;
-  const pat = (b.matchPattern || b.name).toUpperCase();
-  if (pat.length >= 3 && t.description.toUpperCase().includes(pat)) return true;
+  if (showsUpIn(b, t.description)) return true;
   if (expected == null || expected <= 0) return false;
   const close = Math.abs(Math.abs(t.amount) - expected) <= Math.max(2, expected * 0.02);
   if (!close) return false;

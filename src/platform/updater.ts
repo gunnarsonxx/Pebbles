@@ -4,7 +4,6 @@ import { desktop, http, platformKind } from './index';
 import { findUpdate, parseReleases, RELEASES_API, RELEASES_PAGE, type ReleaseInfo } from '../core/updates';
 
 export const CURRENT_BUILD = Number(typeof __PEBBLES_BUILD__ !== 'undefined' ? __PEBBLES_BUILD__ : '0') || 0;
-const CURRENT_COMMIT = typeof __PEBBLES_COMMIT__ !== 'undefined' ? __PEBBLES_COMMIT__ : '';
 
 interface PebblesUpdatePlugin {
   canInstall(): Promise<{ allowed: boolean }>;
@@ -40,7 +39,7 @@ export async function checkForUpdate(): Promise<UpdateState> {
   try {
     const res = await http(RELEASES_API, { headers: { Accept: 'application/vnd.github+json' } });
     if (res.status !== 200) throw new Error(`GitHub replied ${res.status}`);
-    const release = findUpdate(parseReleases(JSON.parse(res.text)), CURRENT_BUILD, platformKind, CURRENT_COMMIT);
+    const release = findUpdate(parseReleases(JSON.parse(res.text)), CURRENT_BUILD, platformKind);
     set(release ? { status: 'available', release } : { status: 'none' });
   } catch (e) {
     set({ status: 'error', message: (e as Error).message });

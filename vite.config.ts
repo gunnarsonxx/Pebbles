@@ -5,8 +5,7 @@ export default defineConfig({
   plugins: [react()],
   base: './',
   define: {
-    __PEBBLES_BUILD__: JSON.stringify(process.env.PEBBLES_BUILD ?? process.env.GITHUB_RUN_NUMBER ?? '0'),
-    __PEBBLES_COMMIT__: JSON.stringify(process.env.GITHUB_SHA ?? ''),
+    __PEBBLES_BUILD__: JSON.stringify(process.env.GITHUB_RUN_NUMBER ?? '0'),
   },
   build: {
     outDir: 'dist',
