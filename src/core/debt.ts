@@ -1,6 +1,6 @@
 // Paying off debt: cards, loans and collections. Each paycheck puts a set amount toward them (on top of any
 // minimums already in Bills), one debt at a time, and this plays it forward to the day each one is gone.
-import { billDueDates, yourAmount } from './budget';
+import { billDueDates, planFinished, yourAmount } from './budget';
 import { addDays } from './dates';
 import { round2 } from './money';
 import type { Account, Bill, Debt, DebtSettings, ISODate } from './types';
@@ -61,8 +61,10 @@ export function fitPayments(c: DebtCheck | undefined, order: string[], amount: n
 
 const perCheck = (monthly: number) => (monthly * 12) / 26;
 
-export function debtPlan(debts: Debt[], accounts: Account[], opts: DebtSettings, firstPayday: ISODate): DebtPlan {
-  const live = debts.map((d) => ({ d, left: owedNow(d, accounts), linked: !!d.billId, min: perCheck(d.minPayment || 0) })).filter((x) => x.left > 0.004);
+export function debtPlan(debts: Debt[], accounts: Account[], opts: DebtSettings, firstPayday: ISODate, bills?: Bill[]): DebtPlan {
+  // its bill pays the minimum, unless that bill was a temporary plan that has ended
+  const byBill = (d: Debt) => !!d.billId && !bills?.some((b) => b.id === d.billId && planFinished(b, firstPayday));
+  const live = debts.map((d) => ({ d, left: owedNow(d, accounts), linked: byBill(d), min: perCheck(d.minPayment || 0) })).filter((x) => x.left > 0.004);
   const total = round2(live.reduce((s, x) => s + x.left, 0));
   const order = [...live].sort((a, b) =>
     opts.order === 'rate' ? b.d.apr - a.d.apr || a.left - b.left || a.d.createdAt - b.d.createdAt : a.left - b.left || b.d.apr - a.d.apr || a.d.createdAt - b.d.createdAt,

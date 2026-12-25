@@ -328,7 +328,7 @@ export function computeData(version: number, today: ISODate): AppData {
   // this payday's payment is already made: it's off the balances, so the plan carries on from the next check
   const upPaid = movesState.get(`${upPeriod.start}:debt`);
   const paidToday = upPaid?.done && upPaid.amount != null ? upPaid.amount : null;
-  const debts = debtList.length ? debtPlan(debtList, accounts, debtSettings(settings), paidToday != null ? afterUpcoming.payday : upPeriod.payday) : null;
+  const debts = debtList.length ? debtPlan(debtList, accounts, debtSettings(settings), paidToday != null ? afterUpcoming.payday : upPeriod.payday, bills) : null;
   const debtFor = (payday: string) => {
     if (payday === upPeriod.payday && paidToday != null) return { min: paidToday, extra: 0 };
     const c = debts?.checks.find((x) => x.payday === payday);

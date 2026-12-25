@@ -10,7 +10,7 @@ import { usd } from '../core/money';
 /** What to send your roommate next, and when. Tap for the math; Sent marks it paid. */
 export function RoommateCard({ data }: { data: AppData }) {
   const [open, setOpen] = useState(false);
-  const rent = data.bills.find((b) => b.active && b.toRoommate);
+  const rent = data.bills.find((b) => b.active && b.toRoommate && !b.installments);
   if (!rent) return null;
   const next = comingOut(rent, data.today, addDays(data.today, 100)).find((x) => !billPaid(rent, x.due, data.txns, data.today, data.bills));
   if (!next) return null;

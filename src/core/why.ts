@@ -15,7 +15,7 @@ export interface Snapshot {
   mode: string;
   balance: number | null; // the Bills account
   accountName: string;
-  bills: Record<string, { n: string; amt: number; day: number; late: number }>;
+  bills: Record<string, { n: string; amt: number; day: number; late: number; temp?: boolean }>;
   goals: Record<string, { n: string; t: number; d: string | null; b: number }>;
   partner: number;
   prefs: string; // the budget sliders
@@ -32,7 +32,7 @@ function billReasons(a: Snapshot, b: Snapshot): string[] {
     else if (was.day !== x.day) out.push(`${x.n} moved to a different due date`);
     else if (was.late !== x.late) out.push(x.late ? `${x.n} is now sent ${x.late} day${x.late === 1 ? '' : 's'} after it’s due` : `${x.n} is sent on its due date again`);
   }
-  for (const [id, x] of Object.entries(a.bills)) if (!b.bills[id]) out.push(`${x.n} (${m(x.amt)}) is gone`);
+  for (const [id, x] of Object.entries(a.bills)) if (!b.bills[id]) out.push(x.temp ? `${x.n} is all paid off` : `${x.n} (${m(x.amt)}) is gone`);
   if (a.partner !== b.partner) out.push(b.partner ? `the shared household part is now ${m(b.partner)} a paycheck` : 'the shared household is off');
   if (a.mode !== b.mode) out.push('you changed how bills are set aside');
   return out;

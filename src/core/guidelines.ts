@@ -110,7 +110,7 @@ export function checkGuidelines(opts: {
     });
   }
 
-  const rent = bills.filter((b) => b.active && b.category === 'housing').reduce((s, b) => s + b.amount, 0);
+  const rent = bills.filter((b) => b.active && !b.installments && b.category === 'housing').reduce((s, b) => s + b.amount, 0);
   if (rent > 0 && grossPerCheck > 0) {
     const monthlyGross = (grossPerCheck * 26) / 12;
     const h = (rent / monthlyGross) * 100;

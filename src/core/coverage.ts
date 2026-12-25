@@ -73,9 +73,9 @@ export function spendingAccount(accounts: Account[], chosenId: string | null | u
 /** What actually leaves your account for a bill: on that due date, or usually without one. */
 export function cashAmount(b: Bill, bills: Bill[], due?: ISODate): number {
   const full = amountOn(b, due);
-  if (b.toRoommate) {
+  if (b.toRoommate && !b.installments) {
     const rm = roommateTransfer(bills, due);
-    const to = bills.filter((x) => x.active && x.toRoommate);
+    const to = bills.filter((x) => x.active && x.toRoommate && !x.installments);
     // their share of split bills comes off what you send them (spread over rent-type bills)
     const credit = rm ? rm.rent - rm.send : 0;
     const total = to.reduce((s, x) => s + amountOn(x, due), 0) || 1;
@@ -167,6 +167,8 @@ export function billPaid(b: Bill, due: ISODate, txns: Transaction[], today: ISOD
     if (fit == null) return false;
     // another bill it fits better (same company, closer amount; or its name vs only an amount here) gets it
     return !others.some((o) => {
+      // (a Pay in 4 only gets payments made around its own dates: a finished one can't claim a newer plan's)
+      if (o.installments && !billDueDates(o, addDays(t.date, -7), addDays(t.date, earlyWindow(o) + 1)).length) return false;
       const f = billFit(t, o, bills);
       return f != null && f < fit - 1e-9;
     });
@@ -225,10 +227,10 @@ export function steadyBillsPlan(opts: {
 
   // the steady amount: a full year of bills from the next payday (paid or not), per check
   // (how often each bill comes times its amount, so it never depends on where a year's window happens to start or
-  // end; a temporary bill counts only the payments it has left within the year)
+  // end; a temporary bill counts only the payments it has left within the year, not ones already taken out)
   const PER_YEAR: Record<Bill['frequency'], number> = { monthly: 12, quarterly: 4, semiannual: 2, yearly: 1, weekly: 365 / 7, biweekly: 365 / 14 };
   const perBill = active.map((b) => {
-    const times = b.installments ? billDueDates(b, first, horizon).length : PER_YEAR[b.frequency];
+    const times = b.installments ? billDueDates(b, first, horizon).filter((d) => !billPaid(b, d, txns, today, bills)).length : PER_YEAR[b.frequency];
     const amount = cashAmount(b, bills);
     return { name: b.name, amount: r2(amount), timesAYear: Math.round(times * 100) / 100, perYear: r2(times * amount) };
   });

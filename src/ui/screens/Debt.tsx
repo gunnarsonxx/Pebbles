@@ -42,7 +42,7 @@ export function DebtView({ data }: { data: AppData }) {
       </div>
     );
 
-  const more = debtPlan(data.debtList, data.accounts, { ...s, extraPerCheck: s.extraPerCheck + 25 }, first);
+  const more = debtPlan(data.debtList, data.accounts, { ...s, extraPerCheck: s.extraPerCheck + 25 }, first, data.bills);
   const sooner = p.freeDate && more.freeDate ? Math.round(diffDays(p.freeDate, more.freeDate) / 30.4) : null;
   const saves = Math.max(0, p.interest - more.interest);
   const byId = new Map(data.debtList.map((d) => [d.id, d]));

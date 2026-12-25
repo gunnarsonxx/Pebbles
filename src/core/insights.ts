@@ -313,9 +313,9 @@ export function generateInsights(i: InsightInput): Insight[] {
   }
 
   // Bill audit: biggest bills
-  if (i.bills.filter((b) => b.active).length >= 3) {
-    const insurance = i.bills.filter((b) => b.active && b.category === 'insurance');
-    const phone = i.bills.filter((b) => b.active && b.category === 'phone_internet');
+  if (i.bills.filter((b) => b.active && !b.installments).length >= 3) {
+    const insurance = i.bills.filter((b) => b.active && !b.installments && b.category === 'insurance');
+    const phone = i.bills.filter((b) => b.active && !b.installments && b.category === 'phone_internet');
     if (insurance.length) {
       out.push({
         id: 'shop-insurance',

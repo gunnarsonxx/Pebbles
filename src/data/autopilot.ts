@@ -20,7 +20,7 @@ import { findPaycheckDeposit, findSavingsTransfer, moveId, type MoveKey } from '
 import { goalsAccount, interestContributions, splitByWeights, syncGoalsWithAccount, type Weight } from '../core/savingsAccount';
 import { addDays, diffDays } from '../core/dates';
 import { periodByIndex, periodContaining } from '../core/pay';
-import type { Allocation, PaycheckPlan } from '../core/budget';
+import { planFinished, type Allocation, type PaycheckPlan } from '../core/budget';
 import type { Period } from '../core/pay';
 import type { Contribution, PaycheckRecord } from '../core/types';
 
@@ -39,7 +39,11 @@ function snapshotOf(d: AppData): Snapshot {
     mode: b.billsAccountId && b.billsMode === 'even' ? 'even' : 'due',
     balance: d.coverage.bills?.balance ?? null,
     accountName: d.coverage.bills?.account.name ?? 'the Bills account',
-    bills: Object.fromEntries(d.bills.filter((x) => x.active).map((x) => [x.id, { n: x.name, amt: yourAmount(x), day: x.dueDay, late: x.sendDaysLate ?? 0 }])),
+    bills: Object.fromEntries(
+      d.bills
+        .filter((x) => x.active && !planFinished(x, today()))
+        .map((x) => [x.id, { ...(x.installments ? { temp: true } : {}), n: x.name, amt: yourAmount(x), day: x.dueDay, late: x.sendDaysLate ?? 0 }]),
+    ),
     goals: Object.fromEntries(d.goals.filter((g) => !g.archived && !g.completedAt).map((g) => [g.id, { n: g.name, t: g.target, d: g.targetDate, b: g.boost ?? 0 }])),
     partner: d.home?.theirBillsPerCheck ?? 0,
     prefs: [b.savingsTargetPct, b.minSavingsPct, b.wantsMaxPct, b.personalFloorPct, b.roundTo, rec?.savingsOverride ?? ''].join(','),
@@ -162,7 +166,7 @@ export async function runAutopilot(): Promise<void> {
 
     // 0a) utility bills change every month: ask for the amount on the 9th at 10am (once, as a starting point)
     if (!(await store.getMeta<boolean>('billPromptSetup:v1'))) {
-      const util = d.bills.filter((b) => b.active && !b.amountReminder && looksVariable(b));
+      const util = d.bills.filter((b) => b.active && !b.installments && !b.amountReminder && looksVariable(b));
       if (util.length)
         await store.putMany(
           'bills',

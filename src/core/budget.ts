@@ -63,13 +63,15 @@ export function monthlyEquivalent(b: Bill): number {
  */
 export function roommateTransfer(bills: Bill[], due?: ISODate): { send: number; rent: number; month: string | null; credits: { name: string; amount: number }[] } | null {
   const active = bills.filter((b) => b.active);
-  const to = active.filter((b) => b.toRoommate);
+  // (a temporary bill you pay them is its own payment on its own dates, not part of the rent)
+  const to = active.filter((b) => b.toRoommate && !b.installments);
   if (!to.length) return null;
   const rent = round2(to.reduce((s, b) => s + perMonth(b, amountOn(b, due)), 0));
   const month = due && to.every((b) => b.frequency === 'monthly') ? addMonths(due.slice(0, 7), -1) : null;
   const theirs = (b: Bill, d?: ISODate) => amountOn(b, d) - yourAmount(b, d);
   const credits = active
-    .filter((b) => b.fromRent && b.yourSharePct != null && b.yourSharePct < 100)
+    // the usual month has no temporary bills in it; a real month has the payments due in it
+    .filter((b) => b.fromRent && b.yourSharePct != null && b.yourSharePct < 100 && (month || !b.installments))
     .map((b) => ({
       name: b.name,
       amount: round2(month ? billDueDates(b, `${month}-01`, `${addMonths(month, 1)}-01`).reduce((s, d) => s + theirs(b, d), 0) : perMonth(b, theirs(b))),
@@ -101,6 +103,9 @@ export function installmentsLeft(b: Bill, today: ISODate): { left: number; count
   const rest = all.filter((d) => d >= today);
   return { left: rest.length, count: all.length, last: all[all.length - 1] ?? null, next: rest[0] ?? null };
 }
+
+/** A temporary bill with every payment's date behind it: it costs nothing from here on. */
+export const planFinished = (b: Bill, today: ISODate): boolean => !!b.installments && installmentsLeft(b, today).left === 0;
 
 export function billDueDates(b: Bill, from: ISODate, to: ISODate): ISODate[] {
   if (b.installments) return installmentDates(b).filter((d) => d >= from && d < to);
