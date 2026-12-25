@@ -16,7 +16,7 @@ import { monthlyBillsTotal } from '../../core/budget';
 import { detectRecurring } from '../../core/analytics';
 import { fmtDay, fmtShort, addDays } from '../../core/dates';
 import { FOOD_PLAN_LABEL } from '../../core/food';
-import { usd, pebbles } from '../../core/money';
+import { usd, pebbles, yourMoney } from '../../core/money';
 import { setSavingsOverride } from '../../data/actions';
 
 export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
@@ -38,6 +38,7 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
     );
 
   const lastPayday = periodByIndex(data.settings.pay, upcoming.period.index - 1).payday;
+  const mine = yourMoney(plan.essentials, plan.personal);
   const isPayday = data.coverage.nextPayday === data.today;
   const planCard = (
     <div className="card">
@@ -71,7 +72,7 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
             label: 'Your Money',
             value: plan.essentials + Math.max(0, plan.personal),
             color: 'var(--amethyst)',
-            hint: `${usd(plan.essentials, true)} groceries, gas & basics · ${usd(Math.max(0, plan.personal), true)} to enjoy (${usd(plan.personalPerDay)}/day)`,
+            hint: `${usd(mine.basics, true)} groceries, gas & basics · ${usd(mine.enjoy, true)} to enjoy`,
           },
           { key: 'save', label: 'Savings', value: plan.savings, color: 'var(--jade)', hint: `${pebbles(plan.savings)} pebbles · ${Math.round(plan.savingsRate * 100)}%` },
           ...(plan.debt > 0 ? [{ key: 'debt', label: 'Debt', value: plan.debt, color: 'var(--spend)' }] : []),
@@ -198,7 +199,7 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
         </button>
 
         <div className="card">
-          <div className="card-head">
+          <div className="card-head" style={{ flexWrap: 'nowrap', alignItems: 'flex-start' }}>
             <div>
               <div className="eyebrow">Groceries, Gas & Basics</div>
               <div className="small muted">

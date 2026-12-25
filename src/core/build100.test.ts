@@ -4,10 +4,10 @@ import { billsLedger, comingOut, coverage, steadyBillsPlan } from './coverage';
 import { billsCalendar } from './ics';
 import { addDays } from './dates';
 import { detectRecurring, summarizeMonth, withRentAsBill } from './analytics';
-import { debtPlan, owedNow } from './debt';
+import { debtPlan, fitPayments, owedNow, withBillPayments } from './debt';
 import { householdPlan, withPartner } from './household';
 import { tightCheck } from './tight';
-import { changeLine, changesBetween, type Snapshot } from './why';
+import { changeLine, changesBetween, mergeChanges, type Snapshot } from './why';
 import { regularNotes } from './notes';
 import { retireNow } from './retire';
 import type { Bill, Debt, Goal, SharedHousehold, Transaction } from './types';
@@ -237,4 +237,41 @@ describe('rent sent by Venmo in Spending', () => {
     expect(s.spending).toBe(summarizeMonth(raw, '2026-12').spending);
     expect(withRentAsBill(raw, [bill('Rent', 900, 1)])).toEqual(raw);
   });
+});
+
+describe('debt payments that do not go exactly to plan', () => {
+  const list = [debt('Card', 1000, 0, 26), debt('Medical', 200, 0, 0, { kind: 'collections' })];
+  it('a check short on room pays every minimum first and trims the extra', () => {
+    const p = debtPlan(list, [], { extraPerCheck: 50, order: 'small' }, '2027-01-08');
+    expect(fitPayments(p.checks[0], p.order, 62)).toEqual(p.checks[0].byDebt);
+    const cut = fitPayments(p.checks[0], p.order, 30);
+    expect(cut.reduce((s, x) => s + x.amount, 0)).toBeCloseTo(30);
+    expect(cut.find((x) => x.id === 'Card')!.amount).toBe(12);
+    expect(fitPayments(undefined, [], 30)).toEqual([]);
+  });
+  it('a minimum paid through a bill lowers the balance you typed in, once per due date', () => {
+    const d = debt('Card', 500, 0, 40, { billId: 'Card bill' });
+    const b = bill('Card bill', 40, 10);
+    expect(owedNow(withBillPayments(d, [b], '2027-01-15'), [])).toBe(420);
+    expect(owedNow(withBillPayments(withBillPayments(d, [b], '2027-01-15'), [b], '2027-01-15'), [])).toBe(420);
+    expect(owedNow(withBillPayments(d, [{ ...b, notPaidFor: '2027-01-10' }], '2027-01-15'), [])).toBe(460);
+  });
+});
+
+describe('several changes in one day', () => {
+  const c = (from: number, to: number, date = '2026-12-25') => ({ id: `bills|${date}|${from}|${to}`, key: 'bills' as const, date, payday: '2027-01-08', from, to, reasons: [`r${to}`] });
+  it('are one line, or none when the number came back', () => {
+    const r = mergeChanges([c(650, 660)], [c(660, 680)]);
+    expect(r.remove).toEqual([c(650, 660).id]);
+    expect(r.put).toMatchObject([{ from: 650, to: 680, reasons: ['r660', 'r680'] }]);
+    expect(mergeChanges([c(650, 660)], [c(660, 650)]).put).toEqual([]);
+    expect(mergeChanges([c(650, 660, '2026-12-20')], [c(660, 680)]).remove).toEqual([]);
+    expect(mergeChanges([c(650, 660, '2026-12-20')], [c(650, 660)]).put).toEqual([]);
+  });
+});
+
+it('counts a bill a week from today, and rent as what you really send', () => {
+  const bills = [bill('Rent', 900, 1, { toRoommate: true }), bill('Internet', 100, 14, { yourSharePct: 50, fromRent: true })];
+  const n = regularNotes({ txns: [], bills, goals: [], contributions: [], receipts: [], asOf: '2026-12-25', isPaid: () => false }).find((x) => x.id.startsWith('ahead-bills'))!;
+  expect(n.title).toBe('1 Bill in the Next 7 Days: $850');
 });

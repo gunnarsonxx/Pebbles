@@ -9,7 +9,9 @@ import { Sheet } from './components';
 export function WhyLine({ data, only }: { data: AppData; only: Change['key'][] }) {
   const [open, setOpen] = useState(false);
   const mine = data.changes.filter((c) => only.includes(c.key));
-  const news = mine.find((c) => c.date >= addDays(data.today, -6));
+  // only while it still ends at the number on screen
+  const now = { bills: data.plan.bills, savings: data.plan.savings, pay: data.plan.net };
+  const news = mine.find((c) => c.date >= addDays(data.today, -6) && Math.abs(c.to - now[c.key]) < 1);
   if (!news) return null;
   return (
     <>

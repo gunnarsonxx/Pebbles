@@ -60,7 +60,7 @@ function NotesView({ data }: { data: AppData }) {
           {groups.map(([title, items]) => (
             <div key={title} className="card">
               <div className="eyebrow">{title}</div>
-              <InsightList items={title === 'The Bigger Picture' && !more ? items.slice(0, 3) : items} />
+              <InsightList items={title === 'The Bigger Picture' && !more ? items.slice(0, 3) : items} labels={title === 'The Bigger Picture'} />
               {title === 'The Bigger Picture' && items.length > 3 && (
                 <button className="link-btn small mt-s" onClick={() => setMore(!more)}>
                   {more ? 'Show Less' : `Show ${items.length - 3} More`}

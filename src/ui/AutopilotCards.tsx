@@ -24,7 +24,7 @@ import { store } from '../data/store';
 import { saveBill, saveSettings } from '../data/actions';
 import { paidByHand } from '../core/coverage';
 import { setGoalSplit } from '../core/savingsAccount';
-import { round2 } from '../core/money';
+import { round2, yourMoney } from '../core/money';
 import { actualView } from '../core/actual';
 import type { Account, Goal } from '../core/types';
 import type { AppData } from '../data/useData';
@@ -86,6 +86,7 @@ export function PaydayCard({ data, onDetails }: { data: AppData; onDetails: () =
   const m = data.movesFor;
   const plan = m?.plan ?? data.plan;
   const payday = m?.period.payday ?? data.upcoming.period.payday;
+  const mine = yourMoney(plan.essentials, plan.personal);
   const steps = m?.moves.filter((x) => x.checkable) ?? [];
   const left = steps.filter((x) => !x.done).length;
   const here = payday <= data.today; // it has landed: this is when there's something to do
@@ -95,7 +96,7 @@ export function PaydayCard({ data, onDetails }: { data: AppData; onDetails: () =
     <div className="card mt">
       <div className="card-head">
         <div>
-          <div className="eyebrow">Payday Plan · {fmtDayOrd(payday)}</div>
+          <div className="eyebrow">Payday Plan · {fmtDay(payday)}</div>
           <div className="small muted">{here && steps.length > 0 && !left ? 'All done until next payday' : `How ${usd(plan.net, true)} splits up`}</div>
         </div>
         <button className="btn ghost small" onClick={onDetails}>
@@ -117,7 +118,7 @@ export function PaydayCard({ data, onDetails }: { data: AppData; onDetails: () =
             label: 'Your Money',
             value: plan.essentials + Math.max(0, plan.personal),
             color: 'var(--amethyst)',
-            hint: `${usd(plan.essentials, true)} groceries & gas · ${usd(Math.max(0, plan.personal), true)} to enjoy`,
+            hint: `${usd(mine.basics, true)} groceries & gas · ${usd(mine.enjoy, true)} to enjoy`,
           },
           { key: 'save', label: 'Savings', value: plan.savings, color: 'var(--jade)', hint: `${Math.round(plan.savingsRate * 100)}% of take-home` },
           ...(plan.debt > 0 ? [{ key: 'debt', label: 'Debt', value: plan.debt, color: 'var(--spend)' }] : []),
@@ -442,6 +443,7 @@ export function CoverageCard({ data, part }: { data: AppData; part?: 'now' | 'ah
   const before = b.bills.filter((x) => x.beforePayday && !x.paid && !isPartnerBill(x.bill));
   const after = b.bills.filter((x) => !x.beforePayday && !x.paid && !isPartnerBill(x.bill));
   const shown = b.bills.filter((x) => (part === 'now' ? x.beforePayday : part === 'ahead' ? !x.beforePayday : true));
+  const mineShown = shown.filter((x) => !isPartnerBill(x.bill)).length;
   const tone = part === 'now' ? (b.shortNow > 0 ? 'bad' : 'good') : b.status === 'short' ? 'bad' : b.status === 'topup' ? 'warn' : 'good';
   const name = (a: Account) => `${a.institution && !a.name.includes(a.institution) ? `${a.institution} ` : ''}${a.name}`;
   const cover = Math.ceil(b.shortNow / 5) * 5;
@@ -614,7 +616,7 @@ export function CoverageCard({ data, part }: { data: AppData; part?: 'now' | 'ah
       {shown.length > 0 && (
         <>
           <button className="link-btn small mt" onClick={() => setOpen(!open)}>
-            {open ? 'Hide Bills' : `Show the ${shown.length} Bill${shown.length === 1 ? '' : 's'}`}
+            {open ? 'Hide Bills' : `Show the ${mineShown} Bill${mineShown === 1 ? '' : 's'}`}
           </button>
           {open && (
             <div className="list mt-s">
@@ -693,7 +695,10 @@ export function PastPlanCard({ data, back, setBack }: { data: AppData; back: num
   const a = p.actual;
   const [editing, setEditing] = useState(false);
   // once you've said (or the bank shows) what really happened, the top shows that instead of the plan
-  const shown = a ? actualView(plan, a) : { net: plan.net, bills: plan.bills, savings: plan.savings, essentials: plan.essentials, enjoy: Math.max(0, plan.personal), allocations: plan.allocations };
+  const shown = a
+    ? actualView(plan, a)
+    : { net: plan.net, bills: plan.bills, savings: plan.savings, essentials: plan.essentials, debt: plan.debt, enjoy: Math.max(0, plan.personal), allocations: plan.allocations };
+  const mine = yourMoney(shown.essentials, shown.enjoy);
   return (
     <>
       <div className="card">
@@ -726,9 +731,10 @@ export function PastPlanCard({ data, back, setBack }: { data: AppData; back: num
                 label: 'Your Money',
                 value: shown.essentials + shown.enjoy,
                 color: 'var(--amethyst)',
-                hint: `${usd(shown.essentials, true)} groceries, gas & basics · ${usd(shown.enjoy, true)} to enjoy`,
+                hint: `${usd(mine.basics, true)} groceries, gas & basics · ${usd(mine.enjoy, true)} to enjoy`,
               },
               { key: 'save', label: 'Savings', value: shown.savings, color: 'var(--jade)', hint: `${pebbles(shown.savings)} pebbles` },
+              ...(shown.debt > 0 ? [{ key: 'debt', label: 'Debt', value: shown.debt, color: 'var(--spend)' }] : []),
             ]}
           />
           {a && <div className="tiny muted mt-s">What actually happened{a.source === 'you' ? ', as you entered it' : ', from your bank'}. The plan is in the table below.</div>}

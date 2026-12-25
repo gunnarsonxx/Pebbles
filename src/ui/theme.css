@@ -1489,6 +1489,14 @@ button.list-item {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+@media (max-width: 350px) {
+  .stat {
+    padding: 10px 8px;
+  }
+  .stat .strong {
+    font-size: 13px;
+  }
+}
 .next-step {
   border-left: 4px solid var(--moss);
 }

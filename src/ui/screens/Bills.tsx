@@ -240,7 +240,7 @@ export function BillsView({ data }: { data: AppData }) {
                       <div className="strong ellipsis">{b.name}</div>
                       <div className="tiny muted">
                         {freqLabel(b)}
-                        {b.autopay ? ' · autopay' : ''}
+                        {b.autopay && !b.toRoommate ? ' · autopay' : ''}
                         {b.yourSharePct != null && b.yourSharePct < 100 ? ` · your share ${b.yourSharePct}%` : ''}
                         {b.toRoommate ? ' · paid to roommate' : ''}
                       </div>
@@ -684,7 +684,7 @@ function SoonCard({ data }: { data: AppData }) {
                 <RentMath bill={b.bill} bills={data.bills} due={b.due} />
                 <div className="tiny muted">
                   {fmtDay(b.date)} · {relativeDays(b.date, data.today)}
-                  {b.bill.autopay ? ' · autopay' : ''}
+                  {b.bill.autopay && !b.bill.toRoommate ? ' · autopay' : ''}
                 </div>
               </div>
               <div className="amount">{usd(b.amount)}</div>

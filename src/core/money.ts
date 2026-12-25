@@ -17,6 +17,13 @@ const fmt0 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD'
 const int = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
 /** $1,234.56 (or $1,235 when whole=true) */
+/** Your money, in whole dollars that add up: the total, groceries & gas, and the rest. */
+export function yourMoney(essentials: number, personal: number): { total: number; basics: number; enjoy: number } {
+  const total = Math.round(essentials + Math.max(0, personal));
+  const basics = Math.min(total, Math.round(essentials));
+  return { total, basics, enjoy: total - basics };
+}
+
 export function usd(n: number, whole = false): string {
   const v = Object.is(n, -0) ? 0 : n;
   return whole ? fmt0.format(Math.round(v)) : fmt2.format(round2(v));

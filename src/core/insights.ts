@@ -9,7 +9,7 @@ import { isCanada } from './canada';
 import { round2, usd } from './money';
 import type { Bill, Contribution, Goal, ISODate, MarketData, Settings, Transaction } from './types';
 
-export type InsightKind = 'save' | 'quit' | 'keep' | 'cut' | 'heads_up' | 'win';
+export type InsightKind = 'info' | 'save' | 'quit' | 'keep' | 'cut' | 'heads_up' | 'win';
 
 export interface Insight {
   id: string;
@@ -242,8 +242,8 @@ export function generateInsights(i: InsightInput): Insight[] {
       title: `${fmtMonth(triple[0])} Has Three Paydays`,
       body:
         i.settings.budget.billsMode === 'even' && i.settings.budget.billsAccountId
-          ? `With the same amount to bills every check, the third one still sends its usual share to bills (that steady amount was worked out for all 26 checks a year). What's extra is its fun money: Pebbles suggests moving about half of it to savings that payday.`
-          : `Your bills come from what's due, and the third check usually has little due before the next one, so the part that usually covers bills (about ${usd(round2((monthlyBillsTotal(i.bills) * 12) / 26))}) can go to savings instead. Groceries, gas and your own money still come out of it as usual.`,
+          ? `The third check still sends its usual amount to bills. Pebbles suggests saving about half of its fun money.`
+          : `The third check usually has few bills, so about ${usd(round2((monthlyBillsTotal(i.bills) * 12) / 26))} of it can go to savings.`,
       monthlyImpact: 0,
       priority: 62,
     });

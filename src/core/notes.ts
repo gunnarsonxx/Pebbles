@@ -2,7 +2,8 @@
 import { addDays, addMonths, diffDays, fmtDay, fmtMonth, fmtShort, monthKey } from './dates';
 import { categoryOf } from './categories';
 import { paysKnownBill } from './analytics';
-import { cashDates, yourAmount } from './budget';
+import { cashDates } from './budget';
+import { cashAmount } from './coverage';
 import { cleanMerchant } from './statements';
 import { isPartnerBill } from './household';
 import { usd } from './money';
@@ -62,7 +63,7 @@ export function regularNotes(i: NoteInput): Insight[] {
     }
     const big = [...last].sort((a, b) => a.amount - b.amount)[0];
     if (big && -big.amount >= 20)
-      note({ id: `week-big:${wk}`, when: 'week', kind: 'heads_up', title: `Biggest Buy Last Week: ${nameOf(big)}`, body: `${usd(-big.amount)} on ${fmtDay(big.date)}.`, priority: 88 });
+      note({ id: `week-big:${wk}`, when: 'week', kind: 'info', title: `Biggest Buy Last Week: ${nameOf(big)}`, body: `${usd(-big.amount)} on ${fmtDay(big.date)}.`, priority: 88 });
     if (last.length) {
       const days = new Set(last.map((t) => t.date));
       const quiet = 7 - days.size;
@@ -91,7 +92,7 @@ export function regularNotes(i: NoteInput): Insight[] {
   // what's coming
   const due = i.bills
     .filter((b) => b.active && !isPartnerBill(b))
-    .flatMap((b) => cashDates(b, asOf, addDays(asOf, 7)).map((x) => ({ b, ...x })))
+    .flatMap((b) => cashDates(b, asOf, addDays(asOf, 8)).map((x) => ({ b, ...x })))
     .filter((x) => !i.isPaid(x.b, x.due))
     .sort((a, b) => a.date.localeCompare(b.date));
   if (due.length)
@@ -100,7 +101,7 @@ export function regularNotes(i: NoteInput): Insight[] {
       when: 'ahead',
       kind: 'heads_up',
       title: `${due.length} Bill${due.length === 1 ? '' : 's'} in the Next 7 Days: ${usd(
-        due.reduce((s, x) => s + yourAmount(x.b, x.due), 0),
+        due.reduce((s, x) => s + cashAmount(x.b, i.bills, x.due), 0),
         true,
       )}`,
       body: `${list(due.map((x) => `${x.b.name} ${fmtShort(x.date)}`))}.`,

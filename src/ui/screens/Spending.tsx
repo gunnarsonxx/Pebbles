@@ -50,6 +50,7 @@ export function TransactionsView({ data, openImport }: { data: AppData; openImpo
   const months = monthsWithData(data.txns);
   const thisMonth = monthKey(data.today);
   const latest = months[months.length - 1] ?? thisMonth;
+  const oldest = months[0] ?? thisMonth;
   const [month, setMonth] = useState<string>(latest);
   const [listOpen, setListOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -110,7 +111,7 @@ export function TransactionsView({ data, openImport }: { data: AppData; openImpo
     <div>
       <div className="row between" style={{ marginBottom: 12 }}>
         <div className="row">
-          <button className="icon-btn" onClick={() => setMonth(addMonths(month, -1))} aria-label="Previous month">
+          <button className="icon-btn" onClick={() => setMonth(addMonths(month, -1))} disabled={month <= oldest} style={month <= oldest ? { opacity: 0.3 } : undefined} aria-label="Previous month">
             <ChevronLeft />
           </button>
           <h2 style={{ minWidth: 150, textAlign: 'center' }}>{fmtMonth(month)}</h2>

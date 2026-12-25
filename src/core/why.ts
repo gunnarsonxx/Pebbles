@@ -79,6 +79,26 @@ export function changesBetween(a: Snapshot, b: Snapshot, today: ISODate): Change
   return out;
 }
 
+/**
+ * Today's change next to what's already on record: a number that moved twice in a day is one change, one that came
+ * back is none, and another device noticing the same change later isn't news.
+ */
+export function mergeChanges(have: Change[], fresh: Change[]): { put: Change[]; remove: string[] } {
+  const put: Change[] = [];
+  const remove: string[] = [];
+  for (const c of fresh) {
+    const old = have.filter((x) => x.key === c.key).sort((a, b) => b.date.localeCompare(a.date))[0];
+    if (old && old.from === c.from && old.to === c.to && old.payday === c.payday) continue;
+    if (!old || old.date !== c.date || Math.abs(old.to - c.from) >= 1) {
+      put.push(c);
+      continue;
+    }
+    remove.push(old.id);
+    if (Math.abs(old.from - c.to) >= 1) put.push({ ...c, id: `${c.key}|${c.date}|${old.from}|${c.to}`, from: old.from, reasons: [...new Set([...old.reasons, ...c.reasons])].slice(0, 4) });
+  }
+  return { put, remove };
+}
+
 export const NAMES: Record<Change['key'], string> = { bills: 'To bills', savings: 'To savings', pay: 'Take-home' };
 
 /** "Up $10 to $660: Utilities went from $130 to $150." */

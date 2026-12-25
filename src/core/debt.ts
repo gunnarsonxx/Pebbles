@@ -1,8 +1,9 @@
 // Paying off debt: cards, loans and collections. Each paycheck puts a set amount toward them (on top of any
 // minimums already in Bills), one debt at a time, and this plays it forward to the day each one is gone.
+import { billDueDates, yourAmount } from './budget';
 import { addDays } from './dates';
 import { round2 } from './money';
-import type { Account, Debt, DebtSettings, ISODate } from './types';
+import type { Account, Bill, Debt, DebtSettings, ISODate } from './types';
 
 /** What's owed right now: the bank's balance when it's connected, else what you entered minus payments since. */
 export function owedNow(d: Debt, accounts: Account[]): number {
@@ -27,6 +28,35 @@ export interface DebtPlan {
   interest: number;
   freeDate: ISODate | null;
   checks: DebtCheck[];
+}
+
+/** Minimums paid through one of your bills come off a balance you typed in, on each due date since you typed it. */
+export function withBillPayments(d: Debt, bills: Bill[], today: ISODate): Debt {
+  const b = d.billId && !d.accountId ? bills.find((x) => x.id === d.billId) : null;
+  if (!b) return d;
+  const paid = billDueDates(b, addDays(d.balanceDate, 1), today)
+    .filter((due) => due < today && b.notPaidFor !== due)
+    .map((due) => ({ id: `${BILL_PAYMENT}${due}`, date: due, amount: yourAmount(b, due) }));
+  return paid.length ? { ...d, payments: [...ownPayments(d), ...paid] } : d;
+}
+const BILL_PAYMENT = 'bill|';
+/** The payments saved with the debt, without the ones worked out from its bill. */
+export const ownPayments = (d: Debt) => (d.payments ?? []).filter((p) => !p.id.startsWith(BILL_PAYMENT));
+
+/** A check that can't spare the whole amount: the extra (first in line) gives way, then the rest from the back. */
+export function fitPayments(c: DebtCheck | undefined, order: string[], amount: number): DebtCheck['byDebt'] {
+  if (!c) return [];
+  let over = round2(c.direct - amount);
+  const at = (id: string) => order.indexOf(id);
+  const cut = [...c.byDebt].sort((a, b) => (at(a.id) === 0 ? -1 : at(b.id) === 0 ? 1 : at(b.id) - at(a.id)));
+  const out = new Map(c.byDebt.map((x) => [x.id, x.amount]));
+  for (const x of cut) {
+    if (over <= 0.004) break;
+    const less = Math.min(over, x.amount);
+    out.set(x.id, round2(x.amount - less));
+    over = round2(over - less);
+  }
+  return c.byDebt.map((x) => ({ id: x.id, amount: out.get(x.id)! })).filter((x) => x.amount > 0);
 }
 
 const perCheck = (monthly: number) => (monthly * 12) / 26;

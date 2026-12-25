@@ -41,8 +41,8 @@ import { paypalFundingAccount, paypalInFlight, withInFlight, type InFlight } fro
 import { drivingStats, trustworthy, type DrivingStats } from '../core/driving';
 import { round2 } from '../core/money';
 import { regularNotes } from '../core/notes';
-import { debtPlan, type DebtPlan } from '../core/debt';
-import { CHECKS_A_YEAR, householdPlan, withPartner, type HouseholdPlan } from '../core/household';
+import { debtPlan, fitPayments, withBillPayments, type DebtPlan } from '../core/debt';
+import { CHECKS_A_YEAR, householdPlan, isPartnerBill, withPartner, type HouseholdPlan } from '../core/household';
 import { tightCheck, type TightCheck } from '../core/tight';
 import { retireNow, type RetireNow } from '../core/retire';
 import type { Change, Debt, DebtSettings } from '../core/types';
@@ -314,13 +314,23 @@ export function computeData(version: number, today: ISODate): AppData {
   const followingPayday = periodByIndex(settings.pay, upPeriod.index + (nextPayday === upPeriod.payday ? 1 : 2)).payday;
   // a shared household: the partner's part of the bills comes into the Bills account on their paydays
   const shared = settings.household.shared;
-  const home = householdPlan(shared, bills, upcoming.net);
+  // (your usual 80 hours, not this check's: who pays what shouldn't move with every overtime shift)
+  const usualNet = round2(computeWithholding(settings.pay.baseRate * 80, settings, rulesForYear(rulesFile, Number(upPeriod.payday.slice(0, 4))).rules).net + calibration);
+  const home = householdPlan(shared, bills, usualNet);
   const planBills = withPartner(bills, shared, home, today);
   const theirSavings = home ? round2((home.theirSavingsPerCheck * CHECKS_A_YEAR[shared!.frequency]) / 26) : 0;
   // debt: what each check puts toward it, until it's gone
-  const debtList = store.list('debts').sort((a, b) => a.createdAt - b.createdAt);
-  const debts = debtList.length ? debtPlan(debtList, accounts, debtSettings(settings), upPeriod.payday) : null;
+  const debtList = store
+    .list('debts')
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .map((d) => withBillPayments(d, bills, today));
+  const movesState = new Map(store.list('moves').map((m) => [m.id, m]));
+  // this payday's payment is already made: it's off the balances, so the plan carries on from the next check
+  const upPaid = movesState.get(`${upPeriod.start}:debt`);
+  const paidToday = upPaid?.done && upPaid.amount != null ? upPaid.amount : null;
+  const debts = debtList.length ? debtPlan(debtList, accounts, debtSettings(settings), paidToday != null ? afterUpcoming.payday : upPeriod.payday) : null;
   const debtFor = (payday: string) => {
+    if (payday === upPeriod.payday && paidToday != null) return { min: paidToday, extra: 0 };
     const c = debts?.checks.find((x) => x.payday === payday);
     if (!debts || !c || c.direct <= 0) return null;
     const min = Math.min(debts.minimums, c.direct);
@@ -428,7 +438,10 @@ export function computeData(version: number, today: ISODate): AppData {
   const retirementPerCheck = upcoming.withholding.preTax
     .filter((d) => d.kind === 'traditional_401k')
     .concat(upcoming.withholding.postTax.filter((d) => d.kind === 'roth_401k'))
-    .reduce((x, d) => x + d.amount, 0);
+    .reduce(
+      (x, d) => x + d.amount,
+      store.list('retire').reduce((x, r) => x + (r.perCheck || 0), 0),
+    );
   const guidelineChecks = checkGuidelines({
     g: guidelines,
     plan,
@@ -440,15 +453,19 @@ export function computeData(version: number, today: ISODate): AppData {
   });
 
   // payday moves: the most recent payday (for ~10 days after it), else the next one
-  const movesState = new Map(store.list('moves').map((m) => [m.id, m]));
   let movesFor: AppData['movesFor'] = null;
   const prevPeriod = periodByIndex(settings.pay, upPeriod.index - 1);
   const daysSincePrev = Math.round((Date.parse(today) - Date.parse(prevPeriod.payday)) / 86_400_000);
   // only revisit a past payday Pebbles actually tracked (recorded by you or seen in your bank)
-  const usePrev = daysSincePrev >= -4 && daysSincePrev <= 10 && paychecks.has(prevPeriod.start) && !movesState.get(`${prevPeriod.start}:save`)?.done;
+  const usePrev =
+    daysSincePrev >= -4 &&
+    daysSincePrev <= 10 &&
+    paychecks.has(prevPeriod.start) &&
+    (!movesState.get(`${prevPeriod.start}:save`)?.done || (!!debtFor(upPeriod.payday) && !movesState.get(`${prevPeriod.start}:debt`)?.done));
   const mPeriod = usePrev ? prevPeriod : upPeriod;
   const mEstimate = usePrev ? estimatePaycheck(prevPeriod, settings, rates, workdays, rulesFile, calibration) : upcoming;
   const mRecord = paychecks.get(mPeriod.start);
+  const debtDone = movesState.get(`${mPeriod.start}:debt`);
   const mPlan = usePrev
     ? buildPlan({
         settings,
@@ -462,7 +479,8 @@ export function computeData(version: number, today: ISODate): AppData {
         savingsOverride: mRecord?.savingsOverride ?? null,
         // the plan that check was given, so the steps match what the Plan tab said
         billsTopUp: settings.budget.billsAccountId && cov.bills ? (mRecord?.split?.bills ?? topUpFor(mPeriod.payday)) : null,
-        debt: debtFor(upPeriod.payday),
+        // paid already: what you paid, not what the next check would
+        debt: debtDone?.done && debtDone.amount != null ? { min: debtDone.amount, extra: 0 } : debtFor(upPeriod.payday),
       })
     : plan;
   const bonusMonth = threePaycheckMonths(Array.from({ length: 4 }, (_, k) => periodByIndex(settings.pay, mPeriod.index - 1 + k).payday)).includes(mPeriod.payday.slice(0, 7));
@@ -481,7 +499,7 @@ export function computeData(version: number, today: ISODate): AppData {
       billsAccountName: settings.budget.billsAccountId && cov.bills ? cov.bills.account.name : null,
       billsThrough: mPeriod.payday === nextPayday ? followingPayday : nextPayday,
       billsSteady: !!steady,
-      debts: (debts?.checks[0]?.byDebt ?? []).map((x) => ({ name: debtList.find((d) => d.id === x.id)?.name ?? 'debt', amount: x.amount })),
+      debts: (debtDone?.done ? [] : fitPayments(debts?.checks[0], debts?.order ?? [], mPlan.debt)).map((x) => ({ name: debtList.find((d) => d.id === x.id)?.name ?? 'debt', amount: x.amount })),
       sweep: (() => {
         const st = movesState.get(`${mPeriod.start}:sweep`);
         const from = cov.spending?.account.name;
@@ -532,10 +550,10 @@ export function computeData(version: number, today: ISODate): AppData {
           net,
           bills: s.bills,
           essentials: s.essentials,
-          debt: 0,
+          debt: s.debt ?? 0,
           savings: s.savings,
           personal: s.personal,
-          available: round2(net - s.bills - s.essentials),
+          available: round2(net - s.bills - s.essentials - (s.debt ?? 0)),
           personalPerDay: round2(Math.max(0, s.personal) / 14),
           savingsRate: net > 0 ? s.savings / net : 0,
           allocations: rec!.goalAllocations.length ? rec!.goalAllocations.map((a) => ({ goalId: a.goalId, amount: a.amount, reason: 'Planned then' })) : rebuilt.allocations,
@@ -685,9 +703,9 @@ export function computeData(version: number, today: ISODate): AppData {
               net: round2(a.net),
               bills: round2(billsPaid),
               essentials: planned.essentials,
-              debt: 0,
+              debt: rec?.split?.debt ?? 0,
               savings: round2(a.savings),
-              personal: round2(a.net - billsPaid - planned.essentials - a.savings),
+              personal: round2(a.net - billsPaid - planned.essentials - a.savings - (rec?.split?.debt ?? 0)),
             };
           })()
         : planned;
@@ -753,14 +771,24 @@ export function computeData(version: number, today: ISODate): AppData {
       const p = periodByIndex(settings.pay, upPeriod.index + k);
       const c = checkPlans(p).projected;
       const due = billsDueBetween(planBills, p.payday, periodByIndex(settings.pay, p.index + 1).payday).sort((a, b) => b.amount - a.amount);
-      return { payday: p.payday, net: c.net, bills: c.bills, essentials: c.essentials, debt: c.debt, names: due.slice(0, 2).map((x) => x.bill.name) };
+      return {
+        payday: p.payday,
+        net: c.net,
+        bills: c.bills,
+        essentials: c.essentials,
+        debt: c.debt,
+        names: due
+          .filter((x) => !isPartnerBill(x.bill))
+          .slice(0, 2)
+          .map((x) => x.bill.name),
+      };
     }),
     settings.budget.personalFloorPct,
   );
   const nextUp = goals
     .filter((g) => !g.archived && !g.completedAt)
     .map((g) => ({ name: g.name, date: goalForecast.get(g.id)?.ready ?? null }))
-    .filter((g): g is { name: string; date: string } => !!g.date && (balances.size > 0 || g.date > today))
+    .filter((g): g is { name: string; date: string } => !!g.date && g.date > today)
     .sort((x, y) => x.date.localeCompare(y.date))[0];
   const thisMonth = today.slice(0, 7);
   const insights = [

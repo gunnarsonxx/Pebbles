@@ -4,7 +4,7 @@ import { debtSettings, type AppData } from '../../data/useData';
 import { Empty, Field, NumberInput, Progress, Segmented, Sheet, TextInput, useConfirm } from '../components';
 import { saveSettings } from '../../data/actions';
 import { store } from '../../data/store';
-import { debtPlan, owedNow } from '../../core/debt';
+import { debtPlan, ownPayments, owedNow } from '../../core/debt';
 import { diffDays, fmtMonth, fmtShort, today } from '../../core/dates';
 import { uid, usd } from '../../core/money';
 import type { Debt, DebtSettings } from '../../core/types';
@@ -165,8 +165,10 @@ function DebtSheet({ debt, data, onClose }: { debt: Debt; data: AppData; onClose
     const balance = acct?.balance ?? d.balance;
     // a new balance already has your earlier payments in it
     const fresh = isNew || balance !== debt.balance;
-    const payments = [...(fresh ? [] : (d.payments ?? [])), ...(paid ? [{ id: uid('pay_'), date: today(), amount: paid }] : [])];
-    await store.put('debts', { ...d, name: d.name.trim(), balance, balanceDate: fresh ? today() : d.balanceDate, payments });
+    const payments = [...(fresh ? [] : ownPayments(d)), ...(paid ? [{ id: uid('pay_'), date: today(), amount: paid }] : [])];
+    // what only fits another kind of debt doesn't follow it over
+    const only = d.kind === 'collections' ? { apr: 0 } : { settleFor: null };
+    await store.put('debts', { ...d, ...only, name: d.name.trim(), balance, balanceDate: fresh ? today() : d.balanceDate, payments });
     onClose();
   };
   return (

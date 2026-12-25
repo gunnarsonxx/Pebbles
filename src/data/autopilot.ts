@@ -11,7 +11,8 @@ import { looksVariable } from '../core/billPrompt';
 import { baseName, cleanItemName, fullName, plainNameFor } from '../core/groceries';
 import { balanceBefore, knownTotal, paypalPurchases, type BalancePoint } from '../core/paypal';
 import { computeData, effectiveRules, type AppData } from './useData';
-import { changesBetween, type Snapshot } from '../core/why';
+import { fitPayments } from '../core/debt';
+import { changesBetween, mergeChanges, type Snapshot } from '../core/why';
 import { yourAmount } from '../core/budget';
 import { today } from '../core/dates';
 import { dedupePaypal, refundAndPayLaterNotes } from '../core/paypal';
@@ -91,7 +92,8 @@ export async function setMove(period: Period, plan: PaycheckPlan, key: MoveKey, 
     // what you paid comes off each debt (a connected card's balance updates itself)
     const d = computeData(store.version, today());
     const id = `chk|${period.start}`;
-    const parts = d.debts?.checks[0]?.byDebt ?? [];
+    const parts = fitPayments(d.debts?.checks[0], d.debts?.order ?? [], plan.debt);
+    await store.put('moves', { id: moveId(period, key), done, at: Date.now(), auto, ...(done ? { amount: plan.debt } : {}) });
     for (const x of store.list('debts')) {
       const rest = (x.payments ?? []).filter((p) => p.id !== id);
       const part = done ? parts.find((p) => p.id === x.id) : undefined;
@@ -383,7 +385,7 @@ export async function runAutopilot(): Promise<void> {
             actualGross: rec?.actualGross ?? null,
             received: true,
             savingsOverride: rec?.savingsOverride ?? null,
-            split: { bills: m.plan.bills, essentials: m.plan.essentials, savings: m.plan.savings, personal: m.plan.personal },
+            split: { bills: m.plan.bills, essentials: m.plan.essentials, savings: m.plan.savings, personal: m.plan.personal, debt: m.plan.debt },
             goalAllocations: m.plan.allocations.map((a) => ({ goalId: a.goalId, amount: a.amount })),
             note: 'Recorded automatically from your bank',
             depositPending: !!deposit.pending,
@@ -405,8 +407,9 @@ export async function runAutopilot(): Promise<void> {
       const was = await store.getMeta<Snapshot>('whySnapshot');
       if (JSON.stringify(now) !== JSON.stringify(was ?? null)) {
         if (was) {
-          const list = changesBetween(was, now, today());
-          if (list.length) await store.putMany('changes', list);
+          const { put, remove } = mergeChanges(store.list('changes'), changesBetween(was, now, today()));
+          if (remove.length) await store.remove('changes', remove);
+          if (put.length) await store.putMany('changes', put);
           const old = store.list('changes').filter((c) => diffDays(today(), c.date) > 60);
           if (old.length)
             await store.remove(

@@ -55,7 +55,7 @@ export function ReceiveSheet({ data, estimate, onClose }: { data: AppData; estim
                 estimatedNetRaw: estimate.withholding.net,
                 estimatedGross: estimate.gross.gross,
                 actualNet: actual ?? estimate.net,
-                split: { bills: plan.bills, essentials: plan.essentials, savings: plan.savings, personal: plan.personal },
+                split: { bills: plan.bills, essentials: plan.essentials, savings: plan.savings, personal: plan.personal, debt: plan.debt },
                 allocations: plan.allocations,
               });
               toast(plan.savings > 0 ? `+${pebbles(plan.savings)} pebbles added to your savings` : 'Paycheck recorded');

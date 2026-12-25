@@ -118,7 +118,7 @@ export function paydayMoves(opts: {
     title: `Keep ${usd(keep, true)} for You`,
     detail:
       plan.personal > 0
-        ? `${usd(groceries, true)} of it for groceries and gas; the other ${usd(keep - groceries, true)} (${usd(plan.personalPerDay, true)} a day) is guilt-free.`
+        ? `${usd(groceries, true)} of it for groceries and gas; the other ${usd(keep - groceries, true)} is guilt-free.`
         : `That covers groceries and gas. Nothing extra to play with this check.`,
     amount: plan.essentials + Math.max(0, plan.personal),
     checkable: false,
