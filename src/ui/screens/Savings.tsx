@@ -167,9 +167,6 @@ function GoalCard({ g, data, open }: { g: Goal; data: AppData; open: (id: string
   // one forecast for everything: your savings walked forward check by check, goals filled in order
   const f = data.goalForecast.get(g.id);
   const must = !g.isEmergency && !!g.mustHit && !!g.targetDate;
-  // the emergency fund raises itself step by step: its date is for the full fund
-  const lv = g.isEmergency && g.autoTarget !== false && data.emergency?.goalId === g.id ? data.emergency.levels : null;
-  const emFull = lv?.length && lv[lv.length - 1].amount > g.target ? lv[lv.length - 1].amount : null;
   const mustShort = must && !!data.plan.mustHit && data.plan.mustHit.short > 0.004;
   // not fully there by its date at your usual savings (it's spent on the day with whatever it holds)
   const late = !!(g.targetDate && !g.isEmergency && ((f?.ready && f.ready > g.targetDate) || (f?.spent && !f.ready)));
@@ -211,12 +208,12 @@ function GoalCard({ g, data, open }: { g: Goal; data: AppData; open: (id: string
           <div className="tiny muted">{next > 0 ? `+${pebbles(next)} next payday` : 'Nothing this payday'}</div>
           <div className={`tiny mt-s ${must ? (mustShort || late ? 'warn strong' : 'good strong') : late ? 'warn' : 'muted'}`}>
             {mustShort
-              ? `Must be ready by ${fmtLong(g.targetDate!)} · your checks can’t cover every must-be-ready goal yet (see above)`
+              ? `Must be ready by ${fmtLong(g.targetDate!)} · Your checks can’t cover every must-be-ready goal yet (see above)`
               : f?.ready
-                ? `${must ? `Must be ready by ${fmtLong(g.targetDate!)} · ` : g.targetDate ? `Target ${fmtLong(g.targetDate)} · ` : ''}${emFull ? `full fund (${usd(emFull)}) by` : 'fully saved by'} ${fmtLong(f.ready)}${f.perCheck > 0 ? ` at about ${usd(f.perCheck)} a paycheck` : ''}${late ? ', after your date' : ''}`
+                ? `${must ? `Must be ready by ${fmtLong(g.targetDate!)} · ` : g.targetDate ? `Target ${fmtLong(g.targetDate)} · ` : ''}Fully saved by ${fmtLong(f.ready)}${f.perCheck > 0 ? ` at about ${usd(f.perCheck)} a paycheck` : ''}${late ? ', after your date' : ''}`
                 : late
-                  ? `${must ? 'Must be ready' : 'Target'} ${fmtLong(g.targetDate!)} · not fully saved by then at your usual savings`
-                  : `${g.targetDate ? `Target ${fmtLong(g.targetDate)} · ` : ''}not reached in the next six years at this pace`}
+                  ? `${must ? 'Must be ready' : 'Target'} ${fmtLong(g.targetDate!)} · Not fully saved by then at your usual savings`
+                  : `${g.targetDate ? `Target ${fmtLong(g.targetDate)} · ` : ''}Not reached in the next six years at this pace`}
           </div>
         </>
       )}

@@ -263,7 +263,7 @@ export function generateInsights(i: InsightInput): Insight[] {
     });
   } else {
     const bal = goalBalance(emergency.id, i.contributions);
-    if (monthlyNeeds > 0 && bal >= monthlyNeeds && bal < emergency.target) {
+    if (monthlyNeeds > 0 && bal >= monthlyNeeds && bal < emergency.target && emergency.target > monthlyNeeds * 1.5) {
       out.push({
         id: 'emergency-month',
         kind: 'win',

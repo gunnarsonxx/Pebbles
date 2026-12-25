@@ -166,8 +166,14 @@ export function SavingsAccountCard({ data }: { data: AppData }) {
   const proj = apy != null && end ? end : null;
   const [span, setSpan] = useState<Span>('1 Year');
   const nameOf = (id: string) => data.goals.find((g) => g.id === id)?.name ?? 'A goal';
+  // the emergency fund's date is for the step it's on, until it's on the last one
+  const stepOf = (id: string) => {
+    const g = data.goals.find((x) => x.id === id);
+    const e = data.emergency;
+    return g && e?.goalId === id && g.autoTarget !== false && (e.levels[e.levels.length - 1]?.amount ?? 0) > g.target * 1.02 ? g.target : null;
+  };
   const marks = [
-    ...[...f.byGoal].filter(([, v]) => v.ready).map(([id, v]) => ({ date: v.ready!, label: `${nameOf(id)} fully saved` })),
+    ...[...f.byGoal].filter(([, v]) => v.ready).map(([id, v]) => ({ date: v.ready!, label: stepOf(id) ? `${nameOf(id)} reaches ${exactUsd(stepOf(id)!)}` : `${nameOf(id)} fully saved` })),
     ...f.withdrawals.map((w) => ({ date: w.date, label: `${exactUsd(w.amount)} spent on ${nameOf(w.goalId)}` })),
   ];
   const rec = data.reconcile;

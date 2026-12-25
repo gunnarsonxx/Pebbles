@@ -36,8 +36,13 @@ export function emergencyLevels(monthlyNeeds: number, fullMonths: number): Emerg
 export function emergencyStatus(goal: Goal | undefined, balance: number, monthlyNeeds: number, fullMonths: number): EmergencyStatus | null {
   if (!goal || monthlyNeeds <= 0) return null;
   const levels = emergencyLevels(monthlyNeeds, fullMonths);
-  // a little slack so a few dollars of spending doesn't knock you back a step
-  let step = levels.findIndex((l) => balance < l.amount - Math.max(10, l.amount * 0.01));
+  // a step is reached when it's all there, to the cent (at the amount the goal shows, if expenses only drifted a
+  // little). Once past it, a little slack so a few dollars of spending doesn't knock you back.
+  let step = levels.findIndex((l) => {
+    const same = Math.abs(goal.target - l.amount) <= Math.max(25, l.amount * 0.02);
+    const passed = same ? !!goal.completedAt : goal.target > l.amount;
+    return balance < (same ? Math.min(goal.target, l.amount) : l.amount) - (passed ? Math.max(10, l.amount * 0.01) : 0.004);
+  });
   if (step < 0) step = levels.length;
   const full = step >= levels.length;
   return {

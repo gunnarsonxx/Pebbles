@@ -607,6 +607,8 @@ export function computeData(version: number, today: ISODate): AppData {
   const emFull = emNow?.levels.length ? emNow.levels[emNow.levels.length - 1].amount : null;
   const forecastGoalsList = (gs: Goal[]) => gs.map((g) => (g.isEmergency && g.autoTarget !== false && emFull && emFull > g.target ? { ...g, target: emFull } : g));
   const forecastOpts = {
+    // it keeps growing past the step it's on, but its date is for the amount the goal shows now
+    readyAt: new Map(goals.filter((g) => g.isEmergency && g.autoTarget !== false).map((g) => [g.id, g.target])),
     contributions,
     monthlyNeeds: monthlyBillsTotal(planBills) + essentials.totalMonthly,
     payday: upPeriod.payday,

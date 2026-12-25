@@ -596,6 +596,7 @@ export function forecastGoals(opts: {
   payday: ISODate;
   checks?: number;
   apy?: number | null;
+  readyAt?: Map<string, number>; // a goal that raises itself in steps: the step it's on now, which is what its date is for
   startBalance?: number; // what the account holds now (defaults to the goals' total)
 }): Forecast {
   const bal = new Map(opts.goals.map((g) => [g.id, goalBalance(g.id, opts.contributions)]));
@@ -661,6 +662,13 @@ export function forecastGoals(opts: {
     total += saved;
     deposits += saved;
     for (const g of live) {
+      const step = opts.readyAt?.get(g.id);
+      const at = byGoal.get(g.id)!;
+      if (step != null && !at.ready && (bal.get(g.id) ?? 0) >= step - 0.004) {
+        at.ready = day;
+        const gg = got.get(g.id);
+        at.perCheck = gg ? round2(gg.sum / gg.n) : 0;
+      }
       if ((bal.get(g.id) ?? 0) >= g.target - 0.004) {
         const f = byGoal.get(g.id)!;
         if (!f.ready) f.ready = day;
@@ -671,6 +679,7 @@ export function forecastGoals(opts: {
     series.push({ date: day, balance: round2(total), deposits: round2(deposits), interest: round2(interest), spent: round2(spentTotal) });
   }
   for (const [id, f] of byGoal) {
+    if (opts.readyAt?.has(id) && f.ready) continue; // its average up to the step it's on
     const gg = got.get(id);
     f.perCheck = gg ? round2(gg.sum / gg.n) : 0;
   }

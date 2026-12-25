@@ -14,6 +14,7 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     items: [
       'Savings goals are never rounded: each one fills to its exact amount, and dates follow.',
       'Rename a bill to anything you like in Budget → Bills. Pebbles still finds its payments.',
+      'The emergency fund’s date is for the step it’s on, then moves to the next one when you get there.',
       'Bill names show in full, and Details on Home goes straight to that paycheck’s plan.',
     ],
   },

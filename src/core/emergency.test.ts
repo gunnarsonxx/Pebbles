@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emergencyGoalUpdate, emergencyLevels, emergencyStatus } from './emergency';
-import { allocateSavings } from './budget';
+import { allocateSavings, forecastGoals } from './budget';
 import type { Contribution, Goal } from './types';
 
 const goal = (p: Partial<Goal> = {}): Goal => ({
@@ -44,6 +44,33 @@ describe('emergency fund steps', () => {
     // small changes in expenses don't move the goal; turned off, it never moves
     expect(emergencyGoalUpdate({ ...g, target: 5450 }, emergencyStatus(g, 3000, 1820, 3)!)).toBeNull();
     expect(emergencyGoalUpdate({ ...g, autoTarget: false }, building)).toBeNull();
+  });
+  it('a step is reached when all of it is there, not a few dollars early; a small dip after doesn’t undo it', () => {
+    const starter = goal({ target: 1850 });
+    expect(emergencyStatus(starter, 1849.99, 1810, 3)!.step).toBe(0);
+    expect(emergencyStatus(starter, 1850, 1810, 3)!.step).toBe(1);
+    expect(emergencyStatus(goal({ target: 5450 }), 1840, 1810, 3)!.step).toBe(1);
+    expect(emergencyStatus(goal({ target: 5450 }), 5449, 1810, 3)!.full).toBe(false);
+    expect(emergencyStatus(goal({ target: 5450, completedAt: 1 }), 5420, 1810, 3)!.full).toBe(true);
+    expect(emergencyStatus(starter, 1850, 1851, 3)!.step).toBe(0); // 1,900 now, a real change: the goal moves there first
+    // a small drift doesn't move the goal, so the amount it shows is the one that finishes it
+    expect(emergencyStatus(goal({ target: 5400 }), 5400, 1810, 3)!.full).toBe(true);
+    expect(emergencyStatus(goal({ target: 5400 }), 5399.99, 1810, 3)!.full).toBe(false);
+  });
+  it('its date is for the step it’s on, then for the next one', () => {
+    const run = (target: number, saved: number) =>
+      forecastGoals({
+        goals: [goal({ target: 5450 })],
+        contributions: [{ id: 'c', goalId: 'bed', amount: saved, date: '2026-12-01', note: '', paycheckId: null }],
+        savingsPerCheck: 100,
+        cap: Infinity,
+        monthlyNeeds: 1810,
+        payday: '2027-01-01',
+        readyAt: new Map([['bed', target]]),
+      }).byGoal.get('bed')!;
+    expect(run(1850, 1650).ready).toBe('2027-01-15'); // 1,750 then 1,850
+    expect(run(1850, 1650).perCheck).toBe(100);
+    expect(run(5450, 1850).ready).toBe('2028-05-05'); // 36 more checks
   });
   it('past the starter month it gets a steady share and the rest goes to other goals', () => {
     const car: Goal = { ...goal(), id: 'car', name: 'Car', isEmergency: false, target: 5000, priority: 2 };
