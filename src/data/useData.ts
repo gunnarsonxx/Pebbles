@@ -4,7 +4,7 @@ import { syncClient } from './syncClient';
 import { normalizeSettings } from '../core/defaults';
 import { today as todayISO, parts, diffDays, addDays } from '../core/dates';
 import { computeGross, resolveDay, periodByIndex, periodContaining, nextUnpaidPeriod, type Period } from '../core/pay';
-import { calibrationFrom, estimatePaycheck, type PaycheckEstimate } from '../core/paycheck';
+import { calibrationFrom, cameIn, estimatePaycheck, type PaycheckEstimate } from '../core/paycheck';
 import { BUNDLED_RULES, isValidRulesFile, newerVersion, rulesForYear, type TaxRulesFile } from '../core/taxrules';
 import { monthlyBillsTotal, buildPlan, estimateEssentials, goalBalance, totalSaved, forecastGoals, type Forecast, type GoalForecast, type EssentialsEstimate, type PaycheckPlan } from '../core/budget';
 import { generateInsights, type Insight } from '../core/insights';
@@ -259,9 +259,9 @@ export function computeData(version: number, today: ISODate): AppData {
   const calibration = calibrationFrom(paycheckList);
   const dismissed = new Set(store.list('dismissed').map((d) => d.id));
 
-  // the next check you haven't been paid yet: once this payday's deposit shows up (even a day or two early),
+  // the next check you haven't been paid yet (a pay stub alone isn't being paid): once this payday's deposit shows up (even a day or two early),
   // Pebbles moves on to the following one; otherwise it moves on when payday is over (midnight)
-  const upPeriod = nextUnpaidPeriod(settings.pay, today, (start) => !!paychecks.get(start)?.received);
+  const upPeriod = nextUnpaidPeriod(settings.pay, today, (start) => cameIn(paychecks.get(start), today));
   const upcoming = estimatePaycheck(upPeriod, settings, rates, workdays, rulesFile, calibration);
   const afterUpcoming = periodByIndex(settings.pay, upPeriod.index + 1);
   const current = periodContaining(settings.pay, today);
@@ -527,7 +527,7 @@ export function computeData(version: number, today: ISODate): AppData {
   const planFor: AppData['planFor'] = (index) => {
     const period = periodByIndex(settings.pay, index);
     if (movesFor && period.start === movesFor.period.start)
-      return { ...movesFor, isPast: true, saved: !!paychecks.get(period.start)?.split, received: !!paychecks.get(period.start)?.received, actual: actualFor(period, movesFor.plan.net) };
+      return { ...movesFor, isPast: true, saved: !!paychecks.get(period.start)?.split, received: cameIn(paychecks.get(period.start), today), actual: actualFor(period, movesFor.plan.net) };
     const rec = paychecks.get(period.start);
     const estimate = estimatePaycheck(period, settings, rates, workdays, rulesFile, calibration);
     const net = rec?.actualNet ?? estimate.net;
@@ -570,7 +570,7 @@ export function computeData(version: number, today: ISODate): AppData {
       billsAccountName: settings.budget.billsAccountId && cov.bills ? cov.bills.account.name : null,
       billsSteady: !!steady,
     });
-    return { period, estimate, plan: p, moves, isPast: true, saved: !!s, received: !!rec?.received, actual: actualFor(period, net) };
+    return { period, estimate, plan: p, moves, isPast: true, saved: !!s, received: cameIn(rec, today), actual: actualFor(period, net) };
   };
 
   // your usual savings per paycheck, for anything that looks ahead: what you've really been depositing (once
@@ -693,7 +693,7 @@ export function computeData(version: number, today: ISODate): AppData {
     };
     let out: LookAheadCheck;
     if (future) {
-      out = { period: p, ledger: l, average: simulate('average').get(p.payday)!, base: simulate('base').get(p.payday)!, projected: simulate('projected').get(p.payday)!, received: !!rec?.received };
+      out = { period: p, ledger: l, average: simulate('average').get(p.payday)!, base: simulate('base').get(p.payday)!, projected: simulate('projected').get(p.payday)!, received: cameIn(rec, today) };
     } else {
       const net = rec?.actualNet ?? estFor(p).net;
       const planned = planAt(net);
@@ -711,7 +711,7 @@ export function computeData(version: number, today: ISODate): AppData {
             };
           })()
         : planned;
-      out = { period: p, ledger: l, average: planAt(avgNetAll), base: planAt(base80For(p)), projected, received: !!rec?.received, actualFrom: a?.source ?? null };
+      out = { period: p, ledger: l, average: planAt(avgNetAll), base: planAt(base80For(p)), projected, received: cameIn(rec, today), actualFrom: a?.source ?? null };
     }
     checkCache.set(p.payday, out);
     return out;
@@ -958,6 +958,7 @@ export function computeData(version: number, today: ISODate): AppData {
 /** A top-up already under way: how many of its checks are still to come, from the next payday. */
 function topUpPrior(t: Settings['budget']['billsTopUp'], nextPayday: string, pay: Settings['pay']): { perCheck: number; checks: number; base: number } | null {
   if (!t || t.checks <= 0) return null;
+  if (t.from > nextPayday) return null; // worked out while a check still to come was being skipped: start over
   // its checks that have already gone by: paydays from its first one up to (not including) the next one
   let done = 0;
   for (let k = 0; k < t.checks + 60; k++) {

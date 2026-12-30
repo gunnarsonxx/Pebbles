@@ -374,15 +374,16 @@ export async function runAutopilot(): Promise<void> {
     for (const rec of d.paychecks.values()) {
       if (!rec.depositPending || diffDays(d.today, rec.payday) > 14) continue;
       const dep = findPaycheckDeposit(d.txns, rec.payday, rec.actualNet ?? rec.estimatedNet);
-      if (dep && !dep.pending) await store.put('paychecks', { ...rec, actualNet: dep.amount, depositPending: false });
+      if (dep && !dep.pending) await store.put('paychecks', { ...rec, actualNet: rec.note === 'From pay stub' ? rec.actualNet : dep.amount, depositPending: false });
     }
 
     // 2) the paycheck landed → record it (direct deposit often shows up a day or two early)
     const m = d.movesFor;
     if (m && addDays(m.period.payday, -4) <= d.today) {
       const rec = d.paychecks.get(m.period.start);
-      if (!rec?.received) {
-        const deposit = findPaycheckDeposit(d.txns, m.period.payday, m.estimate.net);
+      if (!rec?.received || !rec.split) {
+        const stub = rec?.received && rec.actualNet != null && rec.note === 'From pay stub' ? rec : null; // its amount is already exact
+        const deposit = rec?.received && !stub ? null : findPaycheckDeposit(d.txns, m.period.payday, stub?.actualNet ?? m.estimate.net);
         if (deposit) {
           const paycheck: PaycheckRecord = {
             id: m.period.start,
@@ -399,6 +400,10 @@ export async function runAutopilot(): Promise<void> {
             goalAllocations: m.plan.allocations.map((a) => ({ goalId: a.goalId, amount: a.amount })),
             note: 'Recorded automatically from your bank',
             depositPending: !!deposit.pending,
+            ...(rec?.actual ? { actual: rec.actual } : {}),
+            ...(stub
+              ? { estimatedNet: stub.estimatedNet, estimatedNetRaw: stub.estimatedNetRaw, estimatedGross: stub.estimatedGross, actualNet: stub.actualNet, stubHours: stub.stubHours, note: stub.note }
+              : {}),
           };
           await store.put('paychecks', paycheck);
         }

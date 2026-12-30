@@ -16,6 +16,9 @@ export function ReceiveSheet({ data, estimate, onClose }: { data: AppData; estim
   const [savingsOverride, setSavingsOverride] = useState<number | null>(rec?.savingsOverride ?? null);
   const nextPayday = addDays(estimate.period.payday, 14);
 
+  // the same bills and debt amounts as the Plan page, when it's the check the plan is for
+  const same = estimate.period.start === data.upcoming.period.start ? data.plan : null;
+
   const plan = useMemo(
     () =>
       buildPlan({
@@ -23,18 +26,22 @@ export function ReceiveSheet({ data, estimate, onClose }: { data: AppData; estim
         net: actual ?? estimate.net,
         payday: estimate.period.payday,
         nextPayday,
-        bills: data.bills,
+        bills: same ? data.planBills : data.bills,
+        billsTopUp: same?.billsTopUp ? same.bills : null,
+        debt: same && same.debt > 0 ? { min: same.debt, extra: 0 } : null,
         essentials: data.essentials,
         // ignore this paycheck's earlier contributions so re-recording is stable
         goals: data.goals,
         contributions: data.contributions.filter((c) => c.paycheckId !== estimate.period.start),
         savingsOverride,
       }),
-    [actual, estimate, data, nextPayday, savingsOverride],
+    [actual, estimate, data, nextPayday, savingsOverride, same],
   );
 
   const goalName = (id: string) => data.goals.find((g) => g.id === id);
-  const diff = (actual ?? 0) - estimate.net;
+  // with a pay stub, what that stub's own hours should pay (the same comparison as Home and Pay)
+  const expected = rec?.note === 'From pay stub' ? rec.estimatedNet : estimate.net;
+  const diff = (actual ?? 0) - expected;
 
   return (
     <Sheet
@@ -68,7 +75,7 @@ export function ReceiveSheet({ data, estimate, onClose }: { data: AppData; estim
       }
     >
       <div className="col gap-l">
-        <Field label="What Landed in Your Account" hint={`Pebbles estimated ${usd(estimate.net)}`}>
+        <Field label="What Landed in Your Account" hint={`Pebbles estimated ${usd(expected)}`}>
           <NumberInput value={actual} onChange={setActual} prefix="$" autoFocus ariaLabel="Actual take-home" />
         </Field>
         {actual != null && Math.abs(diff) >= 1 && (
@@ -82,6 +89,7 @@ export function ReceiveSheet({ data, estimate, onClose }: { data: AppData; estim
             { key: 'bills', label: 'Bills', value: plan.bills, color: 'var(--sapphire)' },
             { key: 'you', label: 'Your Money', value: plan.essentials + Math.max(0, plan.personal), color: 'var(--amethyst)' },
             { key: 'save', label: 'Savings', value: plan.savings, color: 'var(--jade)' },
+            ...(plan.debt > 0 ? [{ key: 'debt', label: 'Debt', value: plan.debt, color: 'var(--spend)' }] : []),
           ]}
         />
         <Field label="Savings from This Check">

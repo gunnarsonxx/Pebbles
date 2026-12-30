@@ -9,6 +9,7 @@ import { UpdateBanner } from '../UpdateCard';
 import { WhatsNewCard } from '../WhatsNewCard';
 import { jumpToPaycheckPlan } from '../planJump';
 import { MoneyGlance, PastPlanCard, PaydayCard } from '../AutopilotCards';
+import { cameIn } from '../../core/paycheck';
 import { ReceiveSheet } from '../sheets/ReceiveSheet';
 import { fmtDay, fmtShort, relativeDays, diffDays } from '../../core/dates';
 import { pebbles, usd } from '../../core/money';
@@ -39,6 +40,8 @@ export function HomeScreen({ data, go }: { data: AppData; go: GoTo }) {
   const p = upcoming.period;
   const record = data.paychecks.get(p.start);
   const actual = record?.received && record.actualNet != null ? record.actualNet : null;
+  // a stub is compared with what its own hours should pay, the same as on the Pay page
+  const expected = record?.note === 'From pay stub' ? record.estimatedNet : upcoming.net;
   const changes = upcoming.gross.adjustments.length;
   const isPayday = diffDays(p.payday, data.today) <= 0;
   const activeGoals = data.goals.filter((g) => !g.archived);
@@ -76,9 +79,9 @@ export function HomeScreen({ data, go }: { data: AppData; go: GoTo }) {
                 {record?.actualGross ? ` · ${usd(record.actualGross)} gross` : ''}
                 {record?.depositPending ? ' · pending' : ''}
               </div>
-              {Math.abs(actual - upcoming.net) >= 0.01 && (
-                <div className={`diff-chip ${actual >= upcoming.net ? 'up' : 'down'}`}>
-                  {actual >= upcoming.net ? '▲' : '▼'} {usd(Math.abs(actual - upcoming.net))} {actual >= upcoming.net ? 'more' : 'less'} than the {usd(upcoming.net)} Pebbles expected
+              {Math.abs(actual - expected) >= 0.01 && (
+                <div className={`diff-chip ${actual >= expected ? 'up' : 'down'}`}>
+                  {actual >= expected ? '▲' : '▼'} {usd(Math.abs(actual - expected))} {actual >= expected ? 'more' : 'less'} than the {usd(expected)} Pebbles expected
                 </div>
               )}
             </>
@@ -96,7 +99,7 @@ export function HomeScreen({ data, go }: { data: AppData; go: GoTo }) {
             <button className="btn" onClick={() => go('paycheck')}>
               <CalendarDays /> Adjust Days
             </button>
-            {(isPayday || diffDays(p.payday, data.today) <= 1) && !record?.received && (
+            {(isPayday || diffDays(p.payday, data.today) <= 1) && !cameIn(record, data.today) && (
               <button className="btn primary" onClick={() => setReceiving(true)}>
                 <Sprout /> I Got Paid
               </button>

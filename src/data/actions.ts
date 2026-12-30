@@ -218,6 +218,8 @@ export async function receivePaycheck(opts: {
     split: opts.split,
     goalAllocations: opts.allocations.map((a) => ({ goalId: a.goalId, amount: a.amount })),
     note: prev?.note ?? '',
+    // the pay stub's own hours and expected amount stay with the check
+    ...(prev?.note === 'From pay stub' ? { estimatedNet: prev.estimatedNet, estimatedNetRaw: prev.estimatedNetRaw, estimatedGross: prev.estimatedGross, stubHours: prev.stubHours } : {}),
   });
   // mark goals completed
   for (const g of store.list('goals')) {

@@ -14,7 +14,7 @@ import { saveSettings, setWorkDay } from '../../data/actions';
 import { shiftSplit } from '../../core/pay';
 import { fmtTime } from '../../core/dates';
 import { periodByIndex, periodContaining, allRates } from '../../core/pay';
-import { estimatePaycheck } from '../../core/paycheck';
+import { cameIn, estimatePaycheck } from '../../core/paycheck';
 import { addDays, rangeDays, fmtShort, fmtDay, dowName, dayOfWeek, diffDays, parts } from '../../core/dates';
 import { signedUsd, usd, uid, num } from '../../core/money';
 import { GEMS } from '../../core/categories';
@@ -149,8 +149,8 @@ function PaycheckView({ data, idx, setIdx }: { data: AppData; go: GoTo; idx: num
                 <Sprout />
               </span>
               <div className="grow">
-                <div className="strong">{record?.received ? 'Edit this payday' : diffDays(period.payday, data.today) > 0 ? 'Payday is tomorrow' : 'Got paid?'}</div>
-                <div className="small muted">{record?.received ? 'Change the amount or how it was split' : 'Enter what landed and Pebbles splits it up'}</div>
+                <div className="strong">{cameIn(record, data.today) ? 'Edit this payday' : diffDays(period.payday, data.today) > 0 ? 'Payday is tomorrow' : 'Got paid?'}</div>
+                <div className="small muted">{cameIn(record, data.today) ? 'Change the amount or how it was split' : 'Enter what landed and Pebbles splits it up'}</div>
               </div>
               <ChevronRight size={18} className="muted" />
             </button>
@@ -279,7 +279,7 @@ function ShiftsView({ data, idx, nowIdx, setIdx, openPaycheck }: { data: AppData
   };
   const off = idx - nowIdx;
   const label = off === 0 ? 'This Pay Period' : off === -1 ? 'Last Pay Period' : off < 0 ? `${-off} Pay Periods Ago` : off === 1 ? 'Next Pay Period' : `${off} Pay Periods Ahead`;
-  const paid = record?.received && record.actualNet != null;
+  const known = record?.received && record.actualNet != null; // from the deposit, you, or its pay stub
 
   return (
     <div>
@@ -390,7 +390,8 @@ function ShiftsView({ data, idx, nowIdx, setIdx, openPaycheck }: { data: AppData
           </span>
           <div className="grow">
             <div className="strong">
-              {paid ? `Paid ${usd(record!.actualNet!)}` : `About ${usd(est.net)} take-home`} on {fmtDay(period.payday)}
+              {known ? `${cameIn(record, data.today) ? 'Paid ' : ''}${usd(record!.actualNet!)}${cameIn(record, data.today) ? '' : ' take-home'}` : `About ${usd(est.net)} take-home`} on{' '}
+              {fmtDay(period.payday)}
               {record?.depositPending && (
                 <span className="badge warn" style={{ marginLeft: 8, padding: '1px 6px', fontSize: 10, verticalAlign: 'middle' }}>
                   Pending
@@ -428,7 +429,7 @@ function Line({ label, detail, value, strong, indent, tone, big }: { label: stri
 }
 
 function History({ data }: { data: AppData }) {
-  const all = [...data.paychecks.values()].filter((p) => p.received && p.actualNet != null).sort((a, b) => b.payday.localeCompare(a.payday));
+  const all = [...data.paychecks.values()].filter((p) => cameIn(p, data.today) && p.actualNet != null).sort((a, b) => b.payday.localeCompare(a.payday));
   if (!all.length) return null;
   const st = data.payStats;
   const since = addDays(data.today, -92);

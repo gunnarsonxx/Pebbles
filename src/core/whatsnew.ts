@@ -8,6 +8,12 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: 15,
+    date: '2026-12-30',
+    title: 'Upload a pay stub before payday',
+    items: ['A pay stub uploaded early sets the amount, and that check’s plan stays open to change until the money is in.'],
+  },
+  {
     id: 14,
     date: '2026-12-25',
     title: 'Goals to the cent, and bills named your way',

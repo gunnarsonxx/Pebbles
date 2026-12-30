@@ -70,3 +70,10 @@ export function calibrationFrom(paychecks: PaycheckRecord[]): number {
   if (Math.abs(avg) < 1 || spread > Math.max(15, Math.abs(avg) * 0.6)) return 0;
   return Math.round(avg * 100) / 100;
 }
+
+/** Whether a check's money is really here: you said so, the bank showed it, or its payday has gone by. A pay stub
+ *  alone only says how much is coming, so its check stays the next one (and its plan can still be changed). */
+export function cameIn(rec: PaycheckRecord | undefined | null, today: ISODate): boolean {
+  if (!rec?.received) return false;
+  return rec.payday < today || rec.note !== 'From pay stub' || !!rec.split;
+}
