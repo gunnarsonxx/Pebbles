@@ -128,4 +128,3 @@ describe('different things that share a word', () => {
     expect(res.added).toEqual(['Coffee']);
   });
 });
-

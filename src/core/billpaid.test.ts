@@ -61,7 +61,12 @@ describe('the top-up never takes most of a check', () => {
 
 describe('it doesn’t mark a bill paid by someone else’s charge', () => {
   const subs = (id: string, amount: number, day: number, extra: Partial<Bill> = {}) => bill(id, amount, day, { category: 'subscriptions', ...extra });
-  const all = [subs('Discord', 9.99, 24), subs('Spotify', 11.99, 10), subs('Lemonade Renters', 12.5, 20, { matchPattern: 'LEMONADE', category: 'insurance' }), subs('Lemonade Pet', 31.2, 20, { matchPattern: 'LEMONADE', category: 'insurance' })];
+  const all = [
+    subs('Discord', 9.99, 24),
+    subs('Spotify', 11.99, 10),
+    subs('Lemonade Renters', 12.5, 20, { matchPattern: 'LEMONADE', category: 'insurance' }),
+    subs('Lemonade Pet', 31.2, 20, { matchPattern: 'LEMONADE', category: 'insurance' }),
+  ];
   const discord = all[0];
   const renters = all[2];
   const pet = all[3];

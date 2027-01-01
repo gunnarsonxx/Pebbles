@@ -184,7 +184,6 @@ describe('budget', () => {
     const plan2 = buildPlan({ settings: s, net: 1400, payday: '2026-12-11', nextPayday: '2026-12-25', bills: [rent, phone], essentials, goals: [], contributions: [] });
     expect(plan2.bills).toBe(60);
     expect(plan2.savings).toBeGreaterThan(0);
-    expect(plan2.savings % 5).toBe(0);
     expect(plan2.personal).toBeGreaterThanOrEqual(1400 * 0.1 - 0.01);
     // with bills known and needs low, spending money is capped near 30% and the rest is saved
     expect(plan2.personal).toBeLessThanOrEqual(1400 * 0.3 + 5);

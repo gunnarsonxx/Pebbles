@@ -122,7 +122,7 @@ describe('shared household', () => {
   it('splits the bills and every bill still gets paid from both paychecks', () => {
     const p = householdPlan(h, [rent()], 1500)!;
     expect(p.sharePct).toBe(50);
-    expect(p.theirBillsPerCheck).toBe(208); // 900 × 12 ÷ 26 ÷ 2, rounded up
+    expect(p.theirBillsPerCheck).toBe(207.7); // 900 × 12 ÷ 26 ÷ 2, to the cent
     expect(householdPlan({ ...h, split: 'income', netPerCheck: 500 }, [rent()], 1500)!.sharePct).toBe(25);
     const all = withPartner([rent()], h, p, '2026-06-28');
     const solo = steadyBillsPlan({ balance: 900, bills: [rent()], txns: [], today: '2026-06-28', paydays });

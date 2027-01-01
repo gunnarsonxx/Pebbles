@@ -3,7 +3,7 @@ import { addDays, addMonths, diffDays, makeDate, parts } from './dates';
 import { averageCategory, recentFullMonths } from './analytics';
 import { foodPlanMonthly, gasMonthly, inflationSinceReference, currentGasPrice, FOOD_PLAN_LABEL, FALLBACK_GAS_PRICE, FALLBACK_GAS_PRICE_CA } from './food';
 import { isCanada, units } from './canada';
-import { floorTo, round2 } from './money';
+import { floorTo, round2, ceilCents } from './money';
 import { checksUntil, isMustHit, mustHitPlan, type MustHitLine } from './goalpace';
 import type { Bill, Contribution, Goal, ISODate, MarketData, Settings, Transaction } from './types';
 
@@ -160,6 +160,9 @@ export function billsDueBetween(bills: Bill[], from: ISODate, to: ISODate): Bill
 }
 
 /** Your ongoing bills a month. Temporary ones (Pay in 4) end soon, so they're left out of this; they're still paid on their dates. */
+/** A monthly amount spread over paychecks, one every 14 days (26.07 a year): the same figure everywhere it's shown. */
+export const perCheckOf = (monthly: number) => ceilCents((monthly * 12 * 14) / 365);
+
 export function monthlyBillsTotal(bills: Bill[]): number {
   return round2(bills.filter((b) => b.active && !b.installments).reduce((s, b) => s + monthlyEquivalent(b), 0));
 }
@@ -368,10 +371,12 @@ export function allocateSavings(amount: number, goals: Goal[], contributions: Co
     if (room > 0) give(em.g.id, Math.min(room, left), 'Growing to the full emergency fund');
   }
 
-  // to the cent, never to whole dollars: a goal gets exactly what it needs, and the shares add up to the savings
+  // whole dollars that add up to the savings. Only a goal that's being finished gets its exact last amount, cents and all.
   const rows = [...alloc.entries()].map(([goalId, v]) => {
-    const cents = Math.floor(v.amount * 100 + 1e-6);
-    return { goalId, cents, reason: v.reason, frac: v.amount * 100 - cents, max: Math.round(open.find((x) => x.g.id === goalId)!.remaining * 100) };
+    const max = Math.round(open.find((x) => x.g.id === goalId)!.remaining * 100);
+    const want = Math.min(max, Math.round(v.amount * 100));
+    const cents = want >= max ? max : Math.floor(want / 100) * 100;
+    return { goalId, cents, reason: v.reason, frac: want - cents, max };
   });
   let diff =
     Math.round(
@@ -380,12 +385,15 @@ export function allocateSavings(amount: number, goals: Goal[], contributions: Co
         [...alloc.values()].reduce((t, v) => t + v.amount, 0),
       ) * 100,
     ) - rows.reduce((t, r) => t + r.cents, 0);
-  for (const r of [...rows].sort((a, b) => b.frac - a.frac)) {
-    if (diff <= 0) break;
-    if (r.cents >= r.max) continue;
-    r.cents += 1;
-    diff--;
-  }
+  const order = [...rows].sort((a, b) => b.frac - a.frac);
+  for (let pass = 0; pass < 3 && diff > 0; pass++)
+    for (const r of order) {
+      const add = Math.min(pass < 1 ? 100 : diff, diff, r.max - r.cents);
+      if (add > 0) {
+        r.cents += add;
+        diff -= add;
+      }
+    }
   return rows.filter((r) => r.cents > 0).map(({ goalId, cents, reason }) => ({ goalId, amount: cents / 100, reason }));
 }
 
@@ -455,18 +463,17 @@ export function buildPlan(opts: {
   const b = settings.budget;
   const notes: string[] = [];
   const billsDue = billsDueBetween(bills, payday, nextPayday);
-  const steady = b.billsMode === 'due_dates' ? round2(billsDue.reduce((s, x) => s + x.amount, 0)) : round2((monthlyBillsTotal(bills) * 12) / 26);
+  const steady = b.billsMode === 'due_dates' ? round2(billsDue.reduce((s, x) => s + x.amount, 0)) : perCheckOf(monthlyBillsTotal(bills));
   // money already sitting in a bills-only account counts; "same every check" still never puts in less than needed
   // with a bills-only account the amount is worked out from it (a top-up, or the same amount every check)
   const billsAmt = opts.billsTopUp == null ? steady : round2(opts.billsTopUp);
   const essentialsAmt = essentials.perPaycheck;
   const beforeDebt = round2(net - billsAmt - essentialsAmt);
   const debtRoom = Math.max(0, beforeDebt - (opts.debt?.min ?? 0) - (net * b.personalFloorPct) / 100);
-  const debtAmt = opts.debt ? round2(opts.debt.min + Math.min(opts.debt.extra, floorTo(debtRoom, 1))) : 0;
+  const debtAmt = opts.debt ? round2(opts.debt.min + Math.min(opts.debt.extra, floorTo(debtRoom, 0.01))) : 0;
   const available = round2(beforeDebt - debtAmt);
   if (opts.debt && opts.debt.extra > 0 && debtAmt < opts.debt.min + opts.debt.extra - 0.5)
     notes.push(`This check only has room for ${'$' + debtAmt.toFixed(2)} of the ${'$' + (opts.debt.min + opts.debt.extra).toFixed(2)} you set for debt.`);
-  const step = b.roundTo || 1;
   let suggested = 0;
   let shortfall = 0;
   if (available <= 0) {
@@ -493,8 +500,8 @@ export function buildPlan(opts: {
     }
     if (suggested < minimum && available > minimum * 2) suggested = Math.min(minimum, available * 0.5);
     if (suggested <= 0 && available > 0) suggested = Math.min(available * 0.25, minimum || available * 0.1);
-    suggested = floorTo(suggested, step);
-    if (suggested > available) suggested = floorTo(available, 1);
+    // savings go in as whole dollars; the cents stay with you
+    suggested = Math.floor(Math.min(suggested, available) + 1e-6);
     if (suggested < ideal * 0.9 - 1) notes.push(`Saving ${Math.round((suggested / net) * 100)}% this check keeps everyday money comfortable. Your aim is ${b.savingsTargetPct}%.`);
     if (deadlineNeed > room && deadlineNeed > 0) notes.push('Your goal dates need more than this check can spare. Consider moving a date out.');
   }
@@ -504,9 +511,9 @@ export function buildPlan(opts: {
   let mhWant = 0;
   const mh = mustHitPlan(goals, (id) => goalBalance(id, contributions), payday);
   const cushion = Math.max(25, net * 0.03);
-  const mustRoom = Math.max(0, floorTo(available - cushion, 0.01));
+  const mustRoom = Math.max(0, Math.floor(available - cushion));
   if (mh.perCheck > 0 && available > 0) {
-    const want = Math.min(Math.ceil(mh.perCheck), mustRoom);
+    const want = Math.min(Math.ceil(mh.perCheck - 1e-6), mustRoom);
     mhWant = want;
     if (want > suggested) suggested = want;
     if (mh.perCheck > mustRoom + 0.004)
@@ -517,7 +524,7 @@ export function buildPlan(opts: {
     goals.filter((g) => !g.archived && !g.completedAt && (g.boost ?? 0) > 0).reduce((s, g) => s + Math.min(g.boost ?? 0, Math.max(0, g.target - goalBalance(g.id, contributions))), 0),
   );
   if (boosts > 0 && available > suggested) {
-    const add = Math.min(boosts, floorTo(available - suggested, 0.01));
+    const add = Math.min(Math.ceil(boosts - 1e-6), Math.floor(available - suggested));
     suggested = round2(suggested + add);
     if (add < boosts - 0.004) notes.push(`Your Reach It Sooner extras only fit ${'$' + add.toFixed(2)} of ${'$' + boosts.toFixed(2)} this check.`);
   }

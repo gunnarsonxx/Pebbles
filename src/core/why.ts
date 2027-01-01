@@ -38,6 +38,31 @@ function billReasons(a: Snapshot, b: Snapshot): string[] {
   return out;
 }
 
+const FINISHED = 'the top-up is finished';
+
+/** Reasons from two changes on the same day, as one: "went from A to B" and "B to C" is "A to C", and nothing that's no longer so. */
+function joinReasons(was: string[], now: string[]): string[] {
+  const out: string[] = [];
+  const at = new Map<string, number>(); // where each "X went from…" is
+  for (const r of [...was.filter((x) => x !== FINISHED || now.includes(FINISHED)), ...now]) {
+    const g = /^(.+) went from (\S+) to (\S+)$/.exec(r);
+    if (!g) {
+      if (!out.includes(r)) out.push(r);
+      continue;
+    }
+    const i = at.get(g[1]);
+    if (i == null) {
+      at.set(g[1], out.length);
+      out.push(r);
+    } else out[i] = `${g[1]} went from ${/ went from (\S+) to /.exec(out[i])![1]} to ${g[3]}`;
+  }
+  const real = out.filter((r) => {
+    const g = / went from (\S+) to (\S+)$/.exec(r);
+    return !g || g[1] !== g[2];
+  });
+  return (real.length ? real : now).slice(0, 4);
+}
+
 export function changesBetween(a: Snapshot, b: Snapshot, today: ISODate): Change[] {
   const out: Change[] = [];
   const add = (key: Change['key'], from: number, to: number, reasons: string[]) => {
@@ -47,11 +72,12 @@ export function changesBetween(a: Snapshot, b: Snapshot, today: ISODate): Change
   const bills = billReasons(a, b);
   const billWhy = [...bills];
   if (Math.abs(a.topUp - b.topUp) >= 1) {
-    if (!b.topUp) billWhy.push('the top-up is finished');
+    if (!b.topUp) billWhy.push(FINISHED);
     else if (!bills.length && a.balance != null && b.balance != null && Math.abs(a.balance - b.balance) >= 1) billWhy.push(`${b.accountName} went from ${m(a.balance)} to ${m(b.balance)}`);
   }
   // bills are the same from check to check, so they're compared across paydays too
   if (a.payday === b.payday || (a.mode === 'even' && b.mode === 'even')) {
+    if (!billWhy.length && Math.abs(a.topUp - b.topUp) >= 1) billWhy.push('the top-up was worked out again');
     if (!billWhy.length) billWhy.push(a.payday === b.payday ? `${b.accountName} went from ${m(a.balance ?? 0)} to ${m(b.balance ?? 0)}` : `it’s worked out for the ${fmtShort(b.payday)} check now`);
     add('bills', a.billsAmt, b.billsAmt, billWhy);
   }
@@ -94,7 +120,7 @@ export function mergeChanges(have: Change[], fresh: Change[]): { put: Change[]; 
       continue;
     }
     remove.push(old.id);
-    if (Math.abs(old.from - c.to) >= 1) put.push({ ...c, id: `${c.key}|${c.date}|${old.from}|${c.to}`, from: old.from, reasons: [...new Set([...old.reasons, ...c.reasons])].slice(0, 4) });
+    if (Math.abs(old.from - c.to) >= 1) put.push({ ...c, id: `${c.key}|${c.date}|${old.from}|${c.to}`, from: old.from, reasons: joinReasons(old.reasons, c.reasons) });
   }
   return { put, remove };
 }

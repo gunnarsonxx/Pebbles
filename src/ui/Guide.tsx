@@ -37,7 +37,7 @@ const CHAPTERS: Chapter[] = [
         id: 'pay.rate',
         title: 'Your pay rates',
         why: 'Your base rate drives every estimate. Extra rates (shift differential, a second position, holiday pay) let a day mix rates.',
-        how: ['Pay → Paycheck → Pay Rates: check your base rate.', 'Add Rate for anything that pays differently, like nights or a lead shift.'],
+        how: ['Pay → Paycheck → Pay Rates: check your base rate. When it goes up, tap Got a Raise.', 'Add Rate for anything that pays differently, like nights or a lead shift.'],
         go: { tab: 'paycheck', sub: 'paycheck' },
         done: (d) => d.settings.pay.baseRate > 0,
       },
@@ -122,7 +122,7 @@ const CHAPTERS: Chapter[] = [
       {
         id: 'money.mode',
         title: 'Same amount to bills every check',
-        why: 'The steadiest way: Pebbles plays out the next 12 months and finds one amount per check that pays everything on time with a cushion.',
+        why: 'The steadiest way: Pebbles plays out the next 12 months and finds one amount per check that pays everything on time. Settings has how much cushion to keep.',
         how: ['Settings → Budget → Setting Aside for Bills: Same Every Check.', 'Budget → Plan shows the math: how the amount was worked out and the lowest point.'],
         go: { tab: 'settings', sub: 'budget' },
         done: (d) => d.settings.budget.billsMode === 'even',

@@ -337,7 +337,7 @@ describe('bills account covers bills through the check after next', async () => 
     expect(b.dueBeforePayday).toBe(0);
     expect(b.dueNextCycle).toBe(1035);
     expect(b.shortNow).toBe(0);
-    expect(b.topUp).toBe(695); // 1035 - 344.08, rounded up to $5
+    expect(b.topUp).toBe(690.92); // 1035 - 344.08
     expect(b.status).toBe('topup');
     // bill money is never spending money
     expect(c.spending!.balance).toBe(240);
@@ -389,7 +389,6 @@ describe('the same bills amount every check', async () => {
   it('one amount that keeps the account above zero every day for a year, and never under the average', () => {
     const p = steadyBillsPlan({ balance: 344.08, bills, txns: [], today: '2026-11-20', paydays });
     expect(p.checks).toBe(27);
-    expect(p.perCheck % 5).toBe(0);
     expect(p.perCheck).toBeGreaterThanOrEqual(p.average);
     expect(p.lowest).toBeGreaterThanOrEqual(50); // the cushion
     // replay it by hand: every bill, every payday

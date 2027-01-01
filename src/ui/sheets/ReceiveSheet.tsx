@@ -98,7 +98,7 @@ export function ReceiveSheet({ data, estimate, onClose }: { data: AppData; estim
             type="range"
             min={0}
             max={Math.max(0, Math.floor(plan.available))}
-            step={5}
+            step={1}
             value={plan.savings}
             onChange={(e) => setSavingsOverride(Number(e.target.value))}
             aria-label="Savings amount"

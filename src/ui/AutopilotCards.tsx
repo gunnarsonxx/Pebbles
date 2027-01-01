@@ -426,6 +426,39 @@ export function GuidelinesCard({ data }: { data: AppData }) {
 
 /** Before payday: is what's in checking enough for the bills still due, plus groceries and gas? */
 
+/** The week of payday: how much of the check that came in is for bills, and what's still to move. */
+function LastCheckBills({ l, account }: { l: NonNullable<AppData['lastBills']>; account: string }) {
+  const direct = l.check != null;
+  const went = direct ? round2(l.check! - l.moved) : l.moved;
+  return (
+    <div style={{ marginBottom: 14 }}>
+      <div className="eyebrow">From Your {fmtShort(l.payday)} Check</div>
+      <div className="coverage-math mt-s">
+        <div className="row between small">
+          <span className="strong">{direct ? `Leave in ${account}` : `Move to ${account}`}</span>
+          <span className="num strong">{exactUsd(l.planned)}</span>
+        </div>
+        {went > 0 && (
+          <div className="row between small">
+            <span>{direct ? 'Moved out so far' : 'Moved in so far'}</span>
+            <span className="num">{usd(went)}</span>
+          </div>
+        )}
+        {l.left > 0 || l.out > 0 ? (
+          <div className="row between small">
+            <span>{l.out > 0 ? 'Still to move out' : direct ? 'Move back in' : 'Still to move in'}</span>
+            <span className="num warn">{usd(l.out || l.left)}</span>
+          </div>
+        ) : (
+          <div className="tiny good row gap-s">
+            <Check size={12} /> All set
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** The Bills card. `part` 'now': today until the next paycheck; 'ahead': from the next paycheck to the one after. */
 export function CoverageCard({ data, part }: { data: AppData; part?: 'now' | 'ahead' }) {
   const showNow = part !== 'ahead';
@@ -452,7 +485,7 @@ export function CoverageCard({ data, part }: { data: AppData; part?: 'now' | 'ah
   const mineShown = shown.filter((x) => !isPartnerBill(x.bill)).length;
   const tone = part === 'now' ? (b.shortNow > 0 ? 'bad' : 'good') : b.status === 'short' ? 'bad' : b.status === 'topup' ? 'warn' : 'good';
   const name = (a: Account) => `${a.institution && !a.name.includes(a.institution) ? `${a.institution} ` : ''}${a.name}`;
-  const cover = Math.ceil(b.shortNow / 5) * 5;
+  const cover = b.shortNow;
   // DailyPay, only as a last resort and only the minimum: what's short after what the Spending account can give
   const dp = data.settings.pay.dailyPay?.enabled ? data.settings.pay.dailyPay : null;
   const dpBills = dp ? minimumAdvance(b.shortNow - Math.max(0, sp ? sp.balance : 0)) : 0;
@@ -484,6 +517,7 @@ export function CoverageCard({ data, part }: { data: AppData; part?: 'now' | 'ah
   };
   return (
     <div className={`card coverage cov-${tone} mt`}>
+      {showNow && data.lastBills && <LastCheckBills l={data.lastBills} account={b.account.name} />}
       <div className="eyebrow">{part === 'now' ? `Bills Until ${next}` : st ? 'Bills · Same Every Check' : `Bills Through ${through}`}</div>
       <div className={`strong ${b.status === 'short' ? 'bad' : ''}`} style={{ fontSize: 17, marginTop: 2 }}>
         {part === 'now'
@@ -514,6 +548,12 @@ export function CoverageCard({ data, part }: { data: AppData; part?: 'now' | 'ah
           <span className="num strong">{usd(b.balance)}</span>
         </div>
         {flNote(b.account)}
+        {b.reserved > 0 && (
+          <div className="row between small">
+            <span>Still to move out</span>
+            <span className="num">−{usd(b.reserved)}</span>
+          </div>
+        )}
         {showNow && !(isToday && !before.length) && (
           <div className="row between small">
             <span>
@@ -540,7 +580,7 @@ export function CoverageCard({ data, part }: { data: AppData; part?: 'now' | 'ah
           ) : (
             <div className="row between small">
               <span className="strong">Left after them</span>
-              <span className="num strong good">{usd(round2(b.balance - b.dueBeforePayday))}</span>
+              <span className="num strong good">{usd(round2(b.balance - b.reserved - b.dueBeforePayday))}</span>
             </div>
           )
         ) : b.status === 'ok' ? (
@@ -986,7 +1026,7 @@ export function MoneyGlance({ data }: { data: AppData }) {
   // bills: after what's due before payday; if that's covered, after next check's move and the bills until the one after
   let billsLeft: number | null = null;
   if (b) {
-    const before = round2(b.balance - b.dueBeforePayday);
+    const before = round2(b.balance - b.reserved - b.dueBeforePayday);
     const planned = data.settings.budget.billsAccountId && plan.billsTopUp && data.upcoming.period.payday === c.nextPayday ? plan.bills : b.topUp;
     billsLeft = before < 0 ? before : round2(before + planned - b.dueNextCycle);
   }
@@ -1067,19 +1107,15 @@ function SteadyBreakdown({ st, balance }: { st: Steady; balance: number }) {
           <div className="row between tiny">
             <span>Bills a year ÷ 26.07 paydays</span>
             <span className="num">
-              {usd(st.yearBills, true)} ÷ 26.07 = {usd(st.average)}
+              {usd(st.yearBills, true)} ÷ 26.07 = {usd(st.base)}
             </span>
-          </div>
-          <div className="row between tiny">
-            <span>Rounded up to $5</span>
-            <span className="num">{usd(st.base, true)}</span>
           </div>
           {cu ? (
             <>
               <div className="row between tiny">
                 <span>Buffer needed now · has</span>
                 <span className="num">
-                  {usd(st.shouldHave, true)} · {usd(balance, true)}
+                  {usd(st.shouldHave, true)} · {usd(balance + st.incoming, true)}
                 </span>
               </div>
               <div className="row between tiny">
@@ -1093,7 +1129,7 @@ function SteadyBreakdown({ st, balance }: { st: Steady; balance: number }) {
             <div className="row between tiny">
               <span>Buffer needed now · has</span>
               <span className="num good">
-                {usd(st.shouldHave, true)} · {usd(balance, true)}
+                {usd(st.shouldHave, true)} · {usd(balance + st.incoming, true)}
               </span>
             </div>
           ) : null}
@@ -1142,12 +1178,8 @@ function SteadyMathSheet({ st, balance, onClose }: { st: Steady; balance: number
               <span className="num">{usd(st.yearBills)}</span>
             </div>
             <div className="row between small">
-              <span>÷ 26.07 paydays (one every 14 days)</span>
-              <span className="num">{usd(st.average)}</span>
-            </div>
-            <div className="row between small">
-              <span className="strong">Rounded up to $5</span>
-              <span className="num strong">{usd(st.base, true)}</span>
+              <span className="strong">÷ 26.07 paydays (one every 14 days)</span>
+              <span className="num strong">{usd(st.base)}</span>
             </div>
           </div>
         </section>
@@ -1165,13 +1197,14 @@ function SteadyMathSheet({ st, balance, onClose }: { st: Steady; balance: number
               </div>
             )}
             <div className="row between small">
-              <span>Needed in the account now (keeps {usd(st.cushion, true)} then)</span>
+              <span>Needed in the account now{st.cushion > 0 ? ` (keeps ${usd(st.cushion, true)} then)` : ''}</span>
               <span className="num">{usd(st.shouldHave)}</span>
             </div>
             <div className="row between small">
               <span>In the account</span>
               <span className="num">{usd(balance)}</span>
             </div>
+            <OnItsWay st={st} />
             <div className="divider" style={{ margin: '6px 0' }} />
             {cu ? (
               <>
@@ -1186,8 +1219,8 @@ function SteadyMathSheet({ st, balance, onClose }: { st: Steady; balance: number
                   </span>
                 </div>
                 <p className="tiny muted" style={{ margin: '4px 0 0' }}>
-                  The smallest amount, rounded to $5, that has every bill in the table below paid on its due date with the {usd(st.cushion, true)} cushion. Move the {usd(cu.total)} in at once and the
-                  top-up goes away.
+                  This has every bill in the table below paid on its due date{st.cushion > 0 ? ` with the ${usd(st.cushion, true)} cushion` : ', with nothing extra'}. Move the {usd(cu.total)} in at
+                  once and the top-up goes away.
                 </p>
               </>
             ) : (
@@ -1215,10 +1248,10 @@ function SteadyMathSheet({ st, balance, onClose }: { st: Steady; balance: number
             </div>
             {st.startBills.length > 0 && (
               <div className="tiny" style={grid}>
-                <span>Now ({usd(balance, true)})</span>
+                <span>Now ({usd(balance + st.incoming, true)})</span>
                 <span className="num">—</span>
                 <span className="num">−{usd(st.startBills.reduce((t, e) => t + e.amount, 0))}</span>
-                <span className="num">{usd(balance - st.startBills.reduce((t, e) => t + e.amount, 0))}</span>
+                <span className="num">{usd(balance + st.incoming - st.startBills.reduce((t, e) => t + e.amount, 0))}</span>
               </div>
             )}
             {rows.map((c) => {
@@ -1259,6 +1292,20 @@ function SteadyMathSheet({ st, balance, onClose }: { st: Steady; balance: number
 
 const monthName = (m: string) => new Date(`${m}-15T12:00:00`).toLocaleDateString('en-US', { month: 'short', year: '2-digit' }).replace(' ', ' ’');
 
+/** This payday's money, counted before it's moved. */
+function OnItsWay({ st }: { st: Steady }) {
+  if (!st.incoming) return null;
+  return (
+    <div className="row between small">
+      <span>{st.incoming > 0 ? '+ Still to move in' : '− Still to move out'}</span>
+      <span className="num">
+        {st.incoming > 0 ? '+' : '−'}
+        {usd(Math.abs(st.incoming))}
+      </span>
+    </div>
+  );
+}
+
 /** Where the shortfall comes from: the account at the bills amount alone, from now to the tightest point. */
 function ShortWhy({ st }: { st: Steady }) {
   const w = st.shortWhy!;
@@ -1275,8 +1322,9 @@ function ShortWhy({ st }: { st: Steady }) {
       <div className="coverage-math mt-s">
         <div className="row between small">
           <span>In the account now</span>
-          <span className="num">{usd(w.start)}</span>
+          <span className="num">{usd(w.start - st.incoming)}</span>
         </div>
+        <OnItsWay st={st} />
         <div className="row between small">
           <span>
             + {w.paydays} paychecks × {usd(st.base, true)}
@@ -1294,14 +1342,14 @@ function ShortWhy({ st }: { st: Steady }) {
           <span className="strong">Right after {fmtShort(w.date)}’s bills</span>
           <span className={`num strong ${w.landsAt < 0 ? 'bad' : ''}`}>{usd(w.landsAt)}</span>
         </div>
+        {st.cushion > 0 && (
+          <div className="row between small">
+            <span>Cushion to keep</span>
+            <span className="num">{usd(st.cushion)}</span>
+          </div>
+        )}
         <div className="row between small">
-          <span>Cushion to keep</span>
-          <span className="num">{usd(st.cushion)}</span>
-        </div>
-        <div className="row between small">
-          <span className="strong">
-            Short ({usd(st.cushion, true)} − {usd(w.landsAt)})
-          </span>
+          <span className="strong">Short{st.cushion > 0 ? ` (${usd(st.cushion, true)} − ${usd(w.landsAt)})` : ''}</span>
           <span className="num strong warn">{usd(short)}</span>
         </div>
       </div>

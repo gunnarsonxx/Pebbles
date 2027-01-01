@@ -1,5 +1,5 @@
 import { parts } from './dates';
-import { computeGross, periodByIndex, type GrossResult, type Period } from './pay';
+import { baseRateOn, computeGross, periodByIndex, type GrossResult, type Period } from './pay';
 import { computeWithholding, type WithholdingResult } from './tax';
 import { rulesForYear, type TaxRulesFile } from './taxrules';
 import type { ISODate, PaycheckRecord, PayRate, Settings, WorkDay } from './types';
@@ -18,14 +18,16 @@ export interface PaycheckEstimate {
 /** Rough year-to-date FICA wages before this payday, assuming a normal schedule. */
 function estimateYtd(period: Period, settings: Settings): number {
   const year = parts(period.payday).y;
+  const hours = settings.pay.hoursPerDay * settings.pay.workDays.length * 2;
   let count = 0;
+  let wages = 0;
   let p = periodByIndex(settings.pay, period.index - 1);
   while (parts(p.payday).y === year && count < 30) {
     count++;
+    wages += hours * baseRateOn(settings.pay, p.end);
     p = periodByIndex(settings.pay, p.index - 1);
   }
-  const typical = settings.pay.hoursPerDay * settings.pay.workDays.length * 2 * settings.pay.baseRate;
-  return count * typical;
+  return wages;
 }
 
 export function estimatePaycheck(

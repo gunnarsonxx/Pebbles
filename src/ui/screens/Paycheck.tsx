@@ -1,6 +1,7 @@
+import { RaiseSheet } from '../sheets/RaiseSheet';
 import { Fragment, useMemo, useState } from 'react';
 import { isCanada, PROVINCES } from '../../core/canada';
-import { ChevronLeft, ChevronRight, FileText, Plus, RotateCcw, Sprout, Info, Moon, Clock, Sparkles } from 'lucide-react';
+import { ChevronLeft, ChevronRight, FileText, Plus, RotateCcw, Sprout, Info, Moon, Clock, Sparkles, TrendingUp } from 'lucide-react';
 import type { AppData } from '../../data/useData';
 import { DayEditor } from '../sheets/DayEditor';
 import { ReceiveSheet } from '../sheets/ReceiveSheet';
@@ -63,7 +64,6 @@ export function PaycheckScreen({ data, go, view, setView }: { data: AppData; go:
 }
 
 function PaycheckView({ data, idx, setIdx }: { data: AppData; go: GoTo; idx: number; setIdx: (i: number) => void }) {
-  const toast = useToast();
   const offset = idx - data.upcoming.period.index;
   const setOffset = (o: number) => setIdx(data.upcoming.period.index + o);
   const [receiving, setReceiving] = useState(false);
@@ -79,15 +79,17 @@ function PaycheckView({ data, idx, setIdx }: { data: AppData; go: GoTo; idx: num
     return ref ? periodContaining(settings.pay, ref).start === period.start : false;
   });
   const stubbed = !!(record?.received && record.actualGross != null && record.note === 'From pay stub');
-  const rates = allRates(settings.pay.baseRate, data.rates);
+  const rates = allRates(settings.pay, data.rates);
   const g = est.gross;
   const w = est.withholding;
   const [mathOpen, setMathOpen] = useState(false);
+  const [raising, setRaising] = useState(false);
 
   const label = offset === 0 ? 'Next Paycheck' : offset < 0 ? (offset === -1 ? 'Previous Paycheck' : `${-offset} Paychecks Ago`) : offset === 1 ? 'The One After' : `${offset} Paychecks Ahead`;
 
   return (
     <div>
+      {raising && <RaiseSheet data={data} onClose={() => setRaising(false)} />}
       <div className="row between" style={{ margin: '0 0 12px' }}>
         <button className="icon-btn" onClick={() => setOffset(offset - 1)} aria-label="Previous period">
           <ChevronLeft />
@@ -159,15 +161,27 @@ function PaycheckView({ data, idx, setIdx }: { data: AppData; go: GoTo; idx: num
           <div className="card">
             <div className="card-head">
               <div className="eyebrow">Pay Rates</div>
-              <button className="btn small" onClick={() => setRateEdit({ id: uid('rate_'), name: '', rate: settings.pay.baseRate + 2, gem: 'amethyst' })}>
-                <Plus /> Add Rate
-              </button>
+              <div className="row gap-s">
+                <button className="btn small" onClick={() => setRaising(true)}>
+                  <TrendingUp /> Got a Raise
+                </button>
+                <button className="btn small" onClick={() => setRateEdit({ id: uid('rate_'), name: '', rate: settings.pay.baseRate + 2, gem: 'amethyst' })}>
+                  <Plus /> Add Rate
+                </button>
+              </div>
             </div>
             <div className="list">
               {rates.map((r) => (
-                <button key={r.id} className="list-item" onClick={() => (r.isBase ? toast('Change your base rate in Settings → Pay & schedule') : setRateEdit(r))}>
+                <button key={r.id} className="list-item" onClick={() => (r.isBase ? setRaising(true) : setRateEdit(r))}>
                   <GemIcon gem={r.gem} size={22} />
-                  <div className="grow strong">{r.name}</div>
+                  <div className="grow">
+                    <div className="strong">{r.name}</div>
+                    {r.rateBefore?.length ? (
+                      <div className="tiny muted">
+                        {usd(r.rateBefore[r.rateBefore.length - 1].rate)} before {fmtShort(r.rateBefore[r.rateBefore.length - 1].before)}
+                      </div>
+                    ) : null}
+                  </div>
                   <div className="amount">{usd(r.rate)}/hr</div>
                 </button>
               ))}
@@ -189,7 +203,7 @@ function PaycheckView({ data, idx, setIdx }: { data: AppData; go: GoTo; idx: num
             <StubLines stub={stub} estimate={record!.estimatedNet} open={mathOpen} setOpen={setMathOpen} />
           ) : (
             <>
-              <Line label={`Base Pay`} detail={`${num(g.scheduledHours)} h × ${usd(settings.pay.baseRate)}`} value={usd(g.basePay)} strong />
+              <Line label={`Base Pay`} detail={g.baseLines.map((l) => `${num(l.hours)} h × ${usd(l.rate)}`).join(' + ')} value={usd(g.basePay)} strong />
               {mathOpen && g.adjustments.map((a, i) => <Line key={i} label={a.label} detail={a.detail} value={signedUsd(a.amount)} tone={a.amount >= 0 ? 'good' : 'bad'} indent />)}
               {mathOpen && <div className="divider" />}
               <Line label="Gross Pay" value={usd(g.gross)} strong />
@@ -627,7 +641,7 @@ function RateSheet({ rate, onClose }: { rate: PayRate; onClose: () => void }) {
         <Field label="Name" hint="e.g. Lead shift, Training, Weekend, Forklift">
           <TextInput value={r.name} onChange={(v) => setR({ ...r, name: v })} autoFocus />
         </Field>
-        <Field label="Hourly Rate">
+        <Field label="Hourly Rate" hint={exists ? 'Changes every shift that used it. For a raise, use Got a Raise.' : undefined}>
           <NumberInput value={r.rate} onChange={(v) => setR({ ...r, rate: v ?? 0 })} prefix="$" suffix="/hr" />
         </Field>
         <Field label="Gem Marker">

@@ -3,7 +3,7 @@ import { addMonths, diffDays, fmtMonth, monthKey } from './dates';
 import { categoryOf } from './categories';
 import { averageCategory, detectRecurring, paysKnownBill, recentFullMonths, summarizeMonth, withRentAsBill } from './analytics';
 import { foodPlanMonthly, FOOD_PLAN_LABEL, inflationSinceReference } from './food';
-import { goalBalance, monthlyBillsTotal, monthlyEquivalent, threePaycheckMonths } from './budget';
+import { goalBalance, monthlyBillsTotal, monthlyEquivalent, threePaycheckMonths, perCheckOf } from './budget';
 import { cleanMerchant } from './statements';
 import { isCanada } from './canada';
 import { exactUsd, round2, usd } from './money';
@@ -243,7 +243,7 @@ export function generateInsights(i: InsightInput): Insight[] {
       body:
         i.settings.budget.billsMode === 'even' && i.settings.budget.billsAccountId
           ? `The third check still sends its usual amount to bills. Pebbles suggests saving about half of its fun money.`
-          : `The third check usually has few bills, so about ${usd(round2((monthlyBillsTotal(i.bills) * 12) / 26))} of it can go to savings.`,
+          : `The third check usually has few bills, so about ${usd(perCheckOf(monthlyBillsTotal(i.bills)))} of it can go to savings.`,
       monthlyImpact: 0,
       priority: 62,
     });

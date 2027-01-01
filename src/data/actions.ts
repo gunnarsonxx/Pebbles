@@ -2,7 +2,7 @@ import { store } from './store';
 import { autoTarget } from '../core/emergency';
 import { effectiveRules } from './useData';
 import { http } from '../platform';
-import { BUILTIN_EIA_KEY, feedUrls, normalizeSettings } from '../core/defaults';
+import { BASE_RATE_ID, BUILTIN_EIA_KEY, feedUrls, normalizeSettings } from '../core/defaults';
 import { categorize } from '../core/categories';
 import { cleanMerchant, transactionIds, type ParsedTxn } from '../core/statements';
 import { refreshMarket } from '../core/market';
@@ -11,6 +11,7 @@ import { uid } from '../core/money';
 import { today } from '../core/dates';
 import type { Allocation } from '../core/budget';
 import type { Period } from '../core/pay';
+import { withRaise, withoutRaise } from '../core/pay';
 import type { Account, Bill, CategoryRule, Contribution, Goal, MarketData, PaycheckRecord, PayRate, Settings, Transaction, WorkDay } from '../core/types';
 
 export function getSettings(): Settings {
@@ -26,6 +27,29 @@ export async function saveSettings(update: Partial<Settings> | ((s: Settings) =>
 export const setWorkDay = (d: WorkDay) => store.put('workdays', d);
 export const clearWorkDay = (date: string) => store.remove('workdays', date);
 export const saveRate = (r: PayRate) => store.put('rates', r);
+/** Raises from one date, for the base rate and any others that changed. Older shifts keep their old rates. */
+export async function saveRaises(from: string, changes: { id: string; was: number; now: number }[]) {
+  for (const c of changes) {
+    if (c.id === BASE_RATE_ID)
+      await saveSettings((s) => {
+        const r = withRaise({ rate: s.pay.baseRate, rateBefore: s.pay.rateBefore }, from, c.was, c.now);
+        return { ...s, pay: { ...s.pay, baseRate: r.rate, rateBefore: r.rateBefore } };
+      });
+    else {
+      const cur = store.get('rates', c.id);
+      if (cur) await store.put('rates', { ...cur, ...withRaise(cur, from, c.was, c.now) });
+    }
+  }
+}
+
+export async function undoRaises(from: string) {
+  await saveSettings((s) => {
+    const r = withoutRaise({ rate: s.pay.baseRate, rateBefore: s.pay.rateBefore }, from);
+    return { ...s, pay: { ...s.pay, baseRate: r.rate, rateBefore: r.rateBefore } };
+  });
+  for (const x of store.list('rates')) if (x.rateBefore?.some((b) => b.before === from)) await store.put('rates', { ...x, ...withoutRaise(x, from) });
+}
+
 export const archiveRate = (r: PayRate) => store.put('rates', { ...r, archived: true });
 
 export const saveBill = (b: Bill) => store.put('bills', b);

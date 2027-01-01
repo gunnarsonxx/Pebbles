@@ -1,7 +1,7 @@
 // Two people, one plan: a partner's paycheck puts its share into the same Bills account and the same goals.
 import { addDays } from './dates';
 import { monthlyBillsTotal } from './budget';
-import { round2 } from './money';
+import { round2, ceilCents } from './money';
 import type { Bill, ISODate, SharedHousehold } from './types';
 
 export const PARTNER = 'partner:';
@@ -26,7 +26,7 @@ export function householdPlan(h: SharedHousehold | null | undefined, bills: Bill
   const myMonthly = round2((myNetPerCheck * 26) / 12);
   const byPay = theirMonthly + myMonthly > 0 ? (theirMonthly / (theirMonthly + myMonthly)) * 100 : 50;
   const sharePct = Math.min(100, Math.max(0, h.split === 'even' ? 50 : h.split === 'custom' ? (h.customPct ?? 50) : Math.round(byPay)));
-  const theirBillsPerCheck = Math.ceil((monthlyBillsTotal(bills) * 12 * (sharePct / 100)) / n - 1e-9);
+  const theirBillsPerCheck = ceilCents((monthlyBillsTotal(bills) * 12 * (sharePct / 100)) / n);
   const theirBillsMonthly = round2((theirBillsPerCheck * n) / 12);
   const theirSavingsPerCheck = Math.max(0, h.savingsPerCheck ?? 0);
   return {

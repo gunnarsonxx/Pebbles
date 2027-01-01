@@ -47,8 +47,8 @@ describe('the Bills account, paycheck by paycheck', () => {
     // later checks never need more than the first, and the buffer doesn't keep piling up
     expect(Math.max(...l.map((c) => c.deposit))).toBeLessThanOrEqual(st.perCheck);
     expect(l[l.length - 1].after).toBeLessThan(l.reduce((t, c) => t + c.deposit, 0) - l.reduce((t, c) => t + c.paid, 0) + 1.46 + 1);
-    // the steady amount is the year's bills per check, rounded up to $5; anything more is catch-up
-    expect(st.base).toBe(Math.ceil(st.average / 5) * 5);
+    // the steady amount is the year's bills per check, to the cent; anything more is catch-up
+    expect(st.base - st.average).toBeLessThanOrEqual(0.011);
     expect(st.perCheck).toBe(st.base + (st.catchUp?.perCheck ?? 0));
   });
 });

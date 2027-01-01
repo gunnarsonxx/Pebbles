@@ -9,7 +9,7 @@ import { deductionsFromStub, stubHours } from '../core/paystub';
 import { estimatePaycheck } from '../core/paycheck';
 import { computeWithholding } from '../core/tax';
 import { rulesForYear } from '../core/taxrules';
-import { periodContaining } from '../core/pay';
+import { baseRateOn, periodContaining, withRaise } from '../core/pay';
 import { isValidGuidelines } from '../core/guidelines';
 import { feedUrls } from '../core/defaults';
 import { fetchFeed } from './actions';
@@ -85,7 +85,7 @@ export async function refreshStorePrices(force = false): Promise<{ updated: numb
 export interface ApplyStubOptions {
   applyDeductions: boolean;
   recordPaycheck: boolean;
-  updateBaseRate: number | null;
+  updateBaseRate: { rate: number; from: string | null; was: number } | null; // from: a raise starting that day; null: fix the rate itself
 }
 
 /** Save a pay stub and use it to make future estimates exact. */
@@ -111,9 +111,13 @@ export async function applyPaystub(stub: Omit<Paystub, 'id' | 'createdAt'>, opts
       }
     }
   }
-  if (opts.updateBaseRate && opts.updateBaseRate > 0) {
-    await saveSettings((s) => ({ ...s, pay: { ...s.pay, baseRate: opts.updateBaseRate as number } }));
-    done.push(`Updated your base rate to $${opts.updateBaseRate.toFixed(2)}`);
+  const up = opts.updateBaseRate;
+  if (up && up.rate > 0) {
+    await saveSettings((s) => {
+      const r = up.from ? withRaise({ rate: s.pay.baseRate, rateBefore: s.pay.rateBefore }, up.from, up.was, up.rate) : { rate: up.rate, rateBefore: s.pay.rateBefore };
+      return { ...s, pay: { ...s.pay, baseRate: r.rate, rateBefore: r.rateBefore } };
+    });
+    done.push(`Updated your base rate to $${up.rate.toFixed(2)}`);
   }
   // a stub that pays holiday hours this period tells us which holidays your job pays
   const holLine = stub.hours.find((h) => /HOLIDAY|\bHOL\b/i.test(h.label) && h.amount > 0);
@@ -129,7 +133,8 @@ export async function applyPaystub(stub: Omit<Paystub, 'id' | 'createdAt'>, opts
         return false;
       })
       .map((h) => h.id);
-    const ratio = holLine.rate && s0.pay.baseRate ? holLine.rate / s0.pay.baseRate : null;
+    const baseThen = baseRateOn(s0.pay, stub.periodEnd);
+    const ratio = holLine.rate && baseThen ? holLine.rate / baseThen : null;
     if (found.length) {
       await saveSettings((s) => ({
         ...s,

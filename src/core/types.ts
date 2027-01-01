@@ -47,11 +47,19 @@ export interface OvertimeSettings {
   method: 'weighted' | 'base'; // FLSA weighted regular rate, or 1.5x base rate
 }
 
+/** A rate that applied until a raise: to every hour worked before `before`. */
+export interface RateBefore {
+  before: ISODate;
+  rate: number;
+}
+
 export interface PaySettings {
   frequency: 'biweekly';
   periodAnchor: ISODate; // any date on which a pay period started
   paydayOffset: number; // days after the period's last day that payday falls
-  baseRate: number;
+  baseRate: number; // the newest one (see rateBefore)
+  /** rates before raises: each applied to hours worked before its date, oldest first */
+  rateBefore?: RateBefore[];
   hoursPerDay: number; // 8 (paid hours in a normal day shift)
   workDays: number[]; // 0=Sun..6=Sat: days a shift STARTS (default Mon-Fri)
   shiftStart: string | null; // '21:30' for overnight shifts; null = simple day shifts
@@ -90,11 +98,12 @@ export interface BudgetSettings {
   personalFloorPct: number; // always keep at least this % for you, e.g. 10
   billsMode: 'due_dates' | 'even';
   emergencyMonths: number; // e.g. 3
-  roundTo: number; // round suggestions to $5
+  roundTo: number; // no longer used: amounts are never rounded
   billsAccountId?: string | null; // the account that holds bill money only
   /** a Bills account top-up in progress: kept as is while it still pays every bill on time, so the amount doesn't wobble */
   billsTopUp?: { from: string; base: number; perCheck: number; checks: number } | null;
   debt?: DebtSettings; // how much each check puts toward debt, and in what order
+  billsCushion?: number | null; // the least the Bills account may drop to (empty: none in the personal build, $50 in Community)
   maxTopUp?: number | null; // the most a buffer top-up may add to one check (default: 10% of take-home)
   spendingAccountId?: string | null; // the account for everything else
   paypalFromAccountId?: string | null; // the bank account PayPal pulls from ('paypal-balance' = PayPal's own balance)
@@ -157,6 +166,8 @@ export interface PayRate {
   id: string;
   name: string;
   rate: number;
+  /** rates before raises: each applied to hours worked before its date, oldest first */
+  rateBefore?: RateBefore[];
   gem: GemName;
   isBase?: boolean;
   archived?: boolean;

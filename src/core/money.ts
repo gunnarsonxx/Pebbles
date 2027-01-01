@@ -2,10 +2,8 @@ export function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
-export function roundTo(n: number, step: number): number {
-  if (!step || step <= 0) return round2(n);
-  return Math.round(n / step) * step;
-}
+/** Up to the next cent, so a split never comes up short. */
+export const ceilCents = (n: number) => Math.ceil(n * 100 - 1e-6) / 100;
 
 export function floorTo(n: number, step: number): number {
   if (!step || step <= 0) return round2(n);
@@ -16,22 +14,25 @@ const fmt2 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD'
 const fmt0 = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 0 });
 const int = new Intl.NumberFormat('en-US', { maximumFractionDigits: 0 });
 
-/** $1,234.56 (or $1,235 when whole=true) */
-/** Your money, in whole dollars that add up: the total, groceries & gas, and the rest. */
+/** Your money, to the cent: the total, groceries & gas, and the rest. */
 export function yourMoney(essentials: number, personal: number): { total: number; basics: number; enjoy: number } {
-  const total = Math.round(essentials + Math.max(0, personal));
-  const basics = Math.min(total, Math.round(essentials));
-  return { total, basics, enjoy: total - basics };
+  const total = round2(essentials + Math.max(0, personal));
+  const basics = Math.min(total, round2(essentials));
+  return { total, basics, enjoy: round2(total - basics) };
 }
 
-export function usd(n: number, whole = false): string {
+/** $1,234.56. `short` drops the cents only when there aren't any ($270, $113.55): never a rounded number. */
+export function usd(n: number, short = false): string {
   const v = Object.is(n, -0) ? 0 : n;
-  return whole ? fmt0.format(Math.round(v)) : fmt2.format(round2(v));
+  return short && Number.isInteger(round2(v)) ? fmt0.format(round2(v)) : fmt2.format(round2(v));
 }
+
+/** Far-off projections only (retirement), where cents would be made up. */
+export const aboutUsd = (n: number) => fmt0.format(Math.round(n));
 
 /** $270, or $113.55 when there are cents: short, but never a rounded number. */
 export function exactUsd(n: number): string {
-  return usd(n, Number.isInteger(round2(n)));
+  return usd(n, true);
 }
 
 /** +$12.00 / −$12.00 with a real minus sign */

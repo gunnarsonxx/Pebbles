@@ -11,7 +11,7 @@
 import { addDays, dayOfWeek, diffDays, fmtDay, fmtTime, rangeDays } from './dates';
 import { BASE_RATE_ID } from './defaults';
 import { round2 } from './money';
-import type { DayStatus, ISODate, PayRate, PaySettings, WorkDay, WorkSegment } from './types';
+import type { DayStatus, ISODate, PayRate, PaySettings, WorkDay, WorkSegment, RateBefore } from './types';
 import { holidayOn, type HolidayDef } from './holidays';
 
 export interface Period {
@@ -65,8 +65,52 @@ export function paydaysBetween(pay: PaySettings, from: ISODate, to: ISODate): Pe
   return out;
 }
 
-export function allRates(baseRate: number, rates: PayRate[]): PayRate[] {
-  const base: PayRate = { id: BASE_RATE_ID, name: 'Base', rate: baseRate, gem: 'quartz', isBase: true };
+type Rated = { rate: number; rateBefore?: RateBefore[] };
+
+/** The rate for hours worked on a date: a raise starts at midnight on its date, and older days keep the old rate. */
+export function rateOn(r: Rated, date: ISODate): number {
+  const old = (r.rateBefore ?? []).filter((x) => date < x.before).sort((a, b) => a.before.localeCompare(b.before))[0];
+  return old ? old.rate : r.rate;
+}
+export const baseRateOn = (pay: PaySettings, date: ISODate) => rateOn({ rate: pay.baseRate, rateBefore: pay.rateBefore }, date);
+
+/** A raise from a date on: everything before it keeps `was`, and a later raise stays as it is. */
+export function withRaise(r: Rated, from: ISODate, was: number, now: number): Required<Rated> {
+  const all = [...(r.rateBefore ?? [])].sort((a, b) => a.before.localeCompare(b.before));
+  const later = all.filter((x) => x.before > from);
+  return {
+    rate: later.length ? r.rate : now,
+    rateBefore: [...all.filter((x) => x.before < from), { before: from, rate: was }, ...later.map((x, i) => (i === 0 ? { ...x, rate: now } : x))],
+  };
+}
+
+/** Take a raise back: the rate before it carries on. */
+export function withoutRaise(r: Rated, from: ISODate): Required<Rated> {
+  const was = (r.rateBefore ?? []).find((x) => x.before === from);
+  if (!was) return { rate: r.rate, rateBefore: r.rateBefore ?? [] };
+  const next = withRaise(r, from, was.rate, was.rate);
+  return { rate: next.rate, rateBefore: next.rateBefore.filter((x) => x.before !== from) };
+}
+
+/** A base rate on a pay stub that Pebbles doesn't have for those days: a raise from that period's start. */
+export function stubRaise(
+  pay: PaySettings,
+  stub: { hours: { label: string; rate: number | null }[]; periodStart: ISODate | null; payDate: ISODate | null },
+  hasOlderChecks: boolean,
+): { rate: number; from: ISODate | null; was: number } | null {
+  const reg = [...new Set(stub.hours.filter((h) => /reg/i.test(h.label) && h.rate).map((h) => h.rate as number))];
+  if (reg.length !== 1) return null; // two rates: the raise came mid-period, and a stub doesn't say which day
+  const ref = stub.periodStart ?? (stub.payDate ? addDays(stub.payDate, -pay.paydayOffset - 13) : null);
+  const p = ref ? periodContaining(pay, ref) : null;
+  const on = p ? rangeDays(addDays(p.start, -1), p.end).map((d) => baseRateOn(pay, d)) : [pay.baseRate];
+  if (on.some((x) => Math.abs(x - reg[0]) < 0.006)) return null;
+  const was = on[on.length - 1];
+  if (Math.abs(was - pay.baseRate) > 0.005) return null; // an old stub, from before a raise Pebbles knows about
+  return { rate: reg[0], from: p && hasOlderChecks ? p.start : null, was };
+}
+
+export function allRates(pay: Pick<PaySettings, 'baseRate' | 'rateBefore'>, rates: PayRate[]): PayRate[] {
+  const base: PayRate = { id: BASE_RATE_ID, name: 'Base', rate: pay.baseRate, rateBefore: pay.rateBefore, gem: 'quartz', isBase: true };
   return [base, ...rates.filter((r) => r.id !== BASE_RATE_ID)];
 }
 
@@ -94,7 +138,10 @@ export interface ResolvedDay {
   times?: { start: string; end: string }; // the shift's own start and end, when set
   holiday?: HolidayDef | null; // a paid holiday falls on this calendar day
   countedHours?: number; // hours counted on this calendar day (overnight shifts)
+  /** a raise starts at midnight during this shift: the whole shift at the rates before it, and after it */
+  raise?: { pre: DayPay; post: DayPay };
 }
+type DayPay = Pick<ResolvedDay, 'straightPay' | 'leavePay' | 'holidayPremium' | 'defaultPay' | 'segments'>;
 
 function resolveSegments(segments: WorkSegment[], rates: PayRate[], baseRate: number): ResolvedSegment[] {
   return segments
@@ -106,7 +153,28 @@ function resolveSegments(segments: WorkSegment[], rates: PayRate[], baseRate: nu
     });
 }
 
+/** A shift, with each hour at the rate for the day it's worked (`rates` from allRates). */
 export function resolveDay(date: ISODate, pay: PaySettings, rates: PayRate[], override: WorkDay | undefined): ResolvedDay {
+  const at = (d: ISODate) =>
+    resolveAt(
+      date,
+      { ...pay, baseRate: baseRateOn(pay, d) },
+      rates.map((r) => ({ ...r, rate: rateOn(r, d) })),
+      override,
+    );
+  const pre = at(date);
+  const next = addDays(date, 1);
+  if (!shiftSplit(pay).overnight && (pre.preShare ?? 1) >= 1) return pre;
+  if (![pay, ...rates].some((r) => r.rateBefore?.some((x) => x.before === next))) return pre;
+  const post = at(next);
+  const f = pre.preShare ?? preMidnightShare(pre.workedHours || pre.paidLeaveHours, pay);
+  const sp = shiftSplit(pay);
+  const usual = pre.preShare ?? (sp.overnight ? sp.pre / (sp.pre + sp.post) : 1);
+  const mix = (k: 'straightPay' | 'leavePay' | 'holidayPremium' | 'defaultPay', share: number) => pre[k] * share + post[k] * (1 - share);
+  return { ...pre, straightPay: mix('straightPay', f), leavePay: mix('leavePay', f), holidayPremium: mix('holidayPremium', f), defaultPay: mix('defaultPay', usual), raise: { pre, post } };
+}
+
+function resolveAt(date: ISODate, pay: PaySettings, rates: PayRate[], override: WorkDay | undefined): ResolvedDay {
   const scheduled = pay.workDays.includes(dayOfWeek(date));
   const defaultPay = scheduled ? pay.hoursPerDay * pay.baseRate : 0;
   const base = { date, scheduled, defaultPay, holidayPremium: 0, note: override?.note ?? '' };
@@ -181,6 +249,7 @@ export interface GrossResult {
   days: ResolvedDay[];
   scheduledHours: number;
   basePay: number;
+  baseLines: { rate: number; hours: number; pay: number }[]; // base pay at each rate (two when a raise starts)
   adjustments: Adjustment[];
   weeks: WeekOvertime[];
   workedHours: number;
@@ -291,7 +360,7 @@ export function preMidnightShare(hours: number, pay: PaySettings): number {
 }
 
 export function computeGross(period: Period, pay: PaySettings, rateList: PayRate[], overrides: Map<ISODate, WorkDay> | Record<string, WorkDay>): GrossResult {
-  const rates = allRates(pay.baseRate, rateList);
+  const rates = allRates(pay, rateList);
   const get = (d: ISODate) => (overrides instanceof Map ? overrides.get(d) : overrides[d]);
   const sp = shiftSplit(pay);
   const normalShift = sp.overnight ? sp.pre + sp.post : pay.hoursPerDay;
@@ -308,7 +377,10 @@ export function computeGross(period: Period, pay: PaySettings, rateList: PayRate
     c[k] += v;
     cal.set(d, c);
   };
-  const actualPay = (x: ResolvedDay) => x.straightPay + x.leavePay + x.holidayPremium;
+  const actualPay = (x: DayPay) => x.straightPay + x.leavePay + x.holidayPremium;
+  // a shift's pay at the rates before and after midnight (the same, unless a raise starts then)
+  const P = (x: ResolvedDay): DayPay => x.raise?.pre ?? x;
+  const Q = (x: ResolvedDay): DayPay => x.raise?.post ?? x;
   const fracOf = (x: ResolvedDay) => x.preShare ?? preMidnightShare(x.workedHours || x.paidLeaveHours, pay);
   const basePre = (x: ResolvedDay) => (x.edited && x.preShare != null ? x.preShare : normalPre);
   // paid holidays: Pebbles adds the premium itself, so a manual "worked a holiday" doesn't double it
@@ -331,15 +403,15 @@ export function computeGross(period: Period, pay: PaySettings, rateList: PayRate
         : pay.holidays?.rule === 'shiftStart'
           ? hol(x.date)
           : hol(x.date) || (fracOf(x) < 1 ? hol(addDays(x.date, 1)) : null);
-    if (touches && x.holidayPremium) x.holidayPremium = 0;
+    if (touches) for (const y of [x, P(x), Q(x)]) y.holidayPremium = 0;
   }
   for (const x of allShifts) {
     const next = addDays(x.date, 1);
     const f = fracOf(x);
     add(x.date, 'hours', x.workedHours * f);
     add(next, 'hours', x.workedHours * (1 - f));
-    add(x.date, 'straight', x.straightPay * f);
-    add(next, 'straight', x.straightPay * (1 - f));
+    add(x.date, 'straight', P(x).straightPay * f);
+    add(next, 'straight', Q(x).straightPay * (1 - f));
     add(x.date, 'leave', x.paidLeaveHours * f);
     add(next, 'leave', x.paidLeaveHours * (1 - f));
     if (x.scheduled) {
@@ -347,14 +419,29 @@ export function computeGross(period: Period, pay: PaySettings, rateList: PayRate
       const bp = basePre(x);
       add(x.date, 'defaultHours', normalShift * bp);
       add(next, 'defaultHours', normalShift * (1 - bp));
-      add(x.date, 'defaultPay', x.defaultPay * bp);
-      add(next, 'defaultPay', x.defaultPay * (1 - bp));
+      add(x.date, 'defaultPay', P(x).defaultPay * bp);
+      add(next, 'defaultPay', Q(x).defaultPay * (1 - bp));
     }
   }
   const periodDates = rangeDays(period.start, period.end);
   const sum = (k: 'hours' | 'straight' | 'leave' | 'defaultHours' | 'defaultPay', dates = periodDates) => dates.reduce((s, d) => s + (cal.get(d)?.[k] ?? 0), 0);
   const scheduledHours = round2(sum('defaultHours'));
   const basePay = round2(sum('defaultPay'));
+  const baseLines: GrossResult['baseLines'] = [];
+  for (const d of periodDates) {
+    const c = cal.get(d);
+    if (!c?.defaultHours) continue;
+    const rate = baseRateOn(pay, d);
+    const line = baseLines.find((l) => l.rate === rate);
+    if (line) {
+      line.hours += c.defaultHours;
+      line.pay += c.defaultPay;
+    } else baseLines.push({ rate, hours: c.defaultHours, pay: c.defaultPay });
+  }
+  for (const l of baseLines) {
+    l.hours = round2(l.hours);
+    l.pay = round2(l.pay);
+  }
   for (const d of days) {
     d.countedHours = round2(cal.get(d.date)?.hours ?? 0);
     d.holiday = hol(d.date);
@@ -366,11 +453,10 @@ export function computeGross(period: Period, pay: PaySettings, rateList: PayRate
     if (!d.edited) continue;
     const next = addDays(d.date, 1);
     const fa = fracOf(d);
-    const actual = actualPay(d);
     const diffIn = round2(
-      actual * fa * (inPeriod(d.date) ? 1 : 0) +
-        actual * (1 - fa) * (inPeriod(next) ? 1 : 0) -
-        (d.defaultPay * basePre(d) * (inPeriod(d.date) ? 1 : 0) + d.defaultPay * (1 - basePre(d)) * (inPeriod(next) ? 1 : 0)),
+      actualPay(P(d)) * fa * (inPeriod(d.date) ? 1 : 0) +
+        actualPay(Q(d)) * (1 - fa) * (inPeriod(next) ? 1 : 0) -
+        (P(d).defaultPay * basePre(d) * (inPeriod(d.date) ? 1 : 0) + Q(d).defaultPay * (1 - basePre(d)) * (inPeriod(next) ? 1 : 0)),
     );
     if (!inPeriod(d.date) && !inPeriod(next)) continue;
     const here = (f: number) => f * (inPeriod(d.date) ? 1 : 0) + (1 - f) * (inPeriod(next) ? 1 : 0);
@@ -397,7 +483,7 @@ export function computeGross(period: Period, pay: PaySettings, rateList: PayRate
         label = `Extra ${unit}`;
         kind = 'extra';
       } else if (d.workedHours > normalShift) {
-        label = d.segments.some((s) => s.rate !== pay.baseRate) ? `Longer ${unit}, Different Pay` : 'Extra Hours';
+        label = d.segments.some((s) => s.rate !== baseRateOn(pay, d.date)) ? `Longer ${unit}, Different Pay` : 'Extra Hours';
         kind = 'extra';
       } else if (d.workedHours < normalShift) {
         label = `Shorter ${unit}`;
@@ -419,8 +505,8 @@ export function computeGross(period: Period, pay: PaySettings, rateList: PayRate
         const r = inHolidayHours(x);
         const hrs = round2((inPeriod(x.date) ? r.pre : 0) + (inPeriod(addDays(x.date, 1)) ? r.post : 0));
         if (hrs <= 0) continue;
-        const rate = x.straightPay / x.workedHours;
-        const amount = round2(hrs * rate * holidayMult);
+        const earned = (inPeriod(x.date) ? r.pre * P(x).straightPay : 0) + (inPeriod(addDays(x.date, 1)) ? r.post * Q(x).straightPay : 0);
+        const amount = round2((earned / x.workedHours) * holidayMult);
         const t = timesOf(x);
         const when = t ? `${fmtDay(x.date)} ${fmtTime(t.start)}–${fmtTime(t.end)}` : fmtDay(x.date);
         if (amount > 0)
@@ -432,7 +518,7 @@ export function computeGross(period: Period, pay: PaySettings, rateList: PayRate
         if (!h || x.workedHours <= 0) continue;
         const f = fracOf(x);
         const share = (inPeriod(x.date) ? f : 0) + (inPeriod(addDays(x.date, 1)) ? 1 - f : 0);
-        const amount = round2(x.straightPay * holidayMult * share);
+        const amount = round2(((inPeriod(x.date) ? f * P(x).straightPay : 0) + (inPeriod(addDays(x.date, 1)) ? (1 - f) * Q(x).straightPay : 0)) * holidayMult);
         if (amount > 0)
           adjustments.push({
             date: x.date,
@@ -469,8 +555,8 @@ export function computeGross(period: Period, pay: PaySettings, rateList: PayRate
       : 0;
     const weekly = Math.max(0, hours - daily - pay.overtime.weeklyThreshold);
     const otHours = round2(daily + weekly);
-    const regularRate = hours > 0 ? straight / hours : pay.baseRate;
-    const rateForOt = pay.overtime.method === 'weighted' ? regularRate : pay.baseRate;
+    const regularRate = hours > 0 ? straight / hours : baseRateOn(pay, wdates[6]);
+    const rateForOt = pay.overtime.method === 'weighted' ? regularRate : baseRateOn(pay, wdates[6]);
     const premium = round2(otHours * rateForOt * (pay.overtime.multiplier - 1));
     weeks.push({ weekStart: wdates[0], hours: round2(hours), otHours, regularRate: round2(regularRate), premium });
     if (otHours > 0) {
@@ -490,7 +576,7 @@ export function computeGross(period: Period, pay: PaySettings, rateList: PayRate
   const otHours = round2(weeks.reduce((s, w) => s + w.otHours, 0));
   const otPremium = round2(weeks.reduce((s, w) => s + w.premium, 0));
   const gross = round2(basePay + adjustments.reduce((s, a) => s + a.amount, 0));
-  return { period, days, scheduledHours, basePay, adjustments, weeks, workedHours, leaveHours, otHours, otPremium, gross };
+  return { period, days, scheduledHours, basePay, baseLines, adjustments, weeks, workedHours, leaveHours, otHours, otPremium, gross };
 }
 
 export function newWorkDay(date: ISODate, status: DayStatus, pay: PaySettings): WorkDay {

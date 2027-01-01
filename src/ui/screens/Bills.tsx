@@ -17,6 +17,7 @@ import {
   roommateTransfer,
   setOnce,
   yourAmount,
+  perCheckOf,
 } from '../../core/budget';
 import { detectRecurring, type RecurringCandidate } from '../../core/analytics';
 import { payLaterPurchases } from '../../core/paypal';
@@ -172,7 +173,7 @@ export function BillsView({ data }: { data: AppData }) {
         </button>
       </div>
 
-      <MonthAhead data={data} month={month} checks={ahead} />
+      <MonthAhead month={month} checks={ahead} />
 
       <SoonCard data={data} />
 
@@ -185,7 +186,7 @@ export function BillsView({ data }: { data: AppData }) {
         icon={<ReceiptText />}
         title="Your Bills"
         tone="var(--sapphire)"
-        summary={`${data.bills.filter((b) => b.active && !done(b)).length} bills · about ${usd((monthly * 12) / 26, true)} a paycheck${tempLeft > 0 ? ` · ${usd(tempLeft, true)} left on temporary ones` : ''}`}
+        summary={`${data.bills.filter((b) => b.active && !done(b)).length} bills · about ${usd(perCheckOf(monthly), true)} a paycheck${tempLeft > 0 ? ` · ${usd(tempLeft, true)} left on temporary ones` : ''}`}
         amount={`${usd(monthly, true)}/mo`}
         defaultOpen={!data.bills.length}
       >
@@ -625,7 +626,7 @@ export function BillSheet({ bill, onClose, steadyIf }: { bill: Bill; onClose: ()
         <ToggleRow title="Autopay" hint="No reminder needed" on={b.autopay} onChange={(v) => setB({ ...b, autopay: v })} />
         <ToggleRow title="Active" on={b.active} onChange={(v) => setB({ ...b, active: v })} />
         <p className="small muted center">
-          {usd(monthlyEquivalent(b))} a month for you · about {usd((monthlyEquivalent(b) * 12) / 26)} per paycheck
+          {usd(monthlyEquivalent(b))} a month for you · about {usd(perCheckOf(monthlyEquivalent(b)))} per paycheck
         </p>
       </div>
     </Sheet>
@@ -706,7 +707,7 @@ function SoonCard({ data }: { data: AppData }) {
 }
 
 /** Look ahead: each paycheck in the month, with the Bills account played forward and the plan at three pay levels. */
-function MonthAhead({ data, month, checks }: { data: AppData; month: string; checks: LookAheadCheck[] }) {
+function MonthAhead({ month, checks }: { month: string; checks: LookAheadCheck[] }) {
   if (!checks.length) return null;
   const total = checks.reduce((t, c) => t + c.projected.net, 0);
   return (
@@ -719,7 +720,7 @@ function MonthAhead({ data, month, checks }: { data: AppData; month: string; che
     >
       <div className="col" style={{ gap: 12 }}>
         {checks.map((c) => (
-          <CheckAhead key={c.period.payday} data={data} c={c} />
+          <CheckAhead key={c.period.payday} c={c} />
         ))}
       </div>
     </FoldCard>
@@ -727,7 +728,7 @@ function MonthAhead({ data, month, checks }: { data: AppData; month: string; che
 }
 
 /** One paycheck of the month: where it goes, with the Bills account and the pay-level comparison a tap away. */
-function CheckAhead({ data, c }: { data: AppData; c: LookAheadCheck }) {
+function CheckAhead({ c }: { c: LookAheadCheck }) {
   const [more, setMore] = useState<'account' | 'compare' | null>(null);
   const [openBills, setOpenBills] = useState<string | null>(null);
   const l = c.ledger;
@@ -833,7 +834,7 @@ function CheckAhead({ data, c }: { data: AppData; c: LookAheadCheck }) {
             ))}
           </div>
           <p className="tiny muted" style={{ margin: '8px 0 0' }}>
-            Average is your usual take-home; 80 h base is two weeks at {usd(data.settings.pay.baseRate)}/h with no extras{c.received ? '' : '; Projected follows your Shifts'}.
+            Average is your usual take-home; 80 h base is two weeks at your base rate with no extras{c.received ? '' : '; Projected follows your Shifts'}.
           </p>
         </>
       )}

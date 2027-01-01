@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Field, NumberInput, Segmented, Sheet, ToggleRow, GemIcon, TextInput } from '../components';
-import { allRates, hoursForTimes, newWorkDay, preMidnightShare, resolveDay, shiftHours, shiftSplit, splitTimes, holidayHoursInShift } from '../../core/pay';
+import { allRates, baseRateOn, rateOn, hoursForTimes, newWorkDay, preMidnightShare, resolveDay, shiftHours, shiftSplit, splitTimes, holidayHoursInShift } from '../../core/pay';
 import { holidayOn } from '../../core/holidays';
 import { addDays } from '../../core/dates';
 import { fmtDay, dayOfWeek } from '../../core/dates';
@@ -25,10 +25,10 @@ export function DayEditor({ date, data, onClose }: { date: string; data: AppData
   const existing = data.workdays.get(date);
   const scheduled = pay.workDays.includes(dayOfWeek(date));
   const [day, setDay] = useState<WorkDay>(() => existing ?? newWorkDay(date, scheduled ? 'worked' : 'worked', pay));
-  const rates = allRates(pay.baseRate, data.rates);
+  const rates = allRates(pay, data.rates);
 
   const preview = useMemo(() => resolveDay(date, pay, rates, day), [date, pay, rates, day]);
-  const normal = scheduled ? shiftHours(pay) * pay.baseRate : 0;
+  const normal = scheduled ? resolveDay(date, { ...pay, hoursPerDay: shiftHours(pay) }, rates, undefined).straightPay : 0;
 
   const sp = shiftSplit(pay);
   const overnight = sp.overnight;
@@ -48,20 +48,23 @@ export function DayEditor({ date, data, onClose }: { date: string; data: AppData
   const knownTimes = day.start && day.end ? { start: day.start, end: day.end } : pay.shiftStart && pay.shiftEnd ? { start: pay.shiftStart, end: pay.shiftEnd } : null;
   const inHol = pay.holidays.rule === 'hours' && knownTimes ? holidayHoursInShift(date, knownTimes.start, knownTimes.end, preview.workedHours, pay) : null;
   const autoHoliday = inHol ? (inHol.names.length ? { name: inHol.names.join(' & ') } : null) : pay.holidays.rule === 'shiftStart' ? holToday : holToday || holNext;
-  // holiday pay for the hours of this shift that fall on a paid holiday
-  const holShare =
+  // holiday pay for the hours of this shift that fall on a paid holiday (each at the rate for its side of midnight)
+  const pre = preview.raise?.pre ?? preview;
+  const post = preview.raise?.post ?? preview;
+  const holStraight =
     preview.workedHours <= 0
       ? 0
       : inHol
-        ? (inHol.pre + inHol.post) / preview.workedHours
+        ? (inHol.pre * pre.straightPay + inHol.post * post.straightPay) / preview.workedHours
         : pay.holidays.rule === 'shiftStart'
           ? holToday
-            ? 1
+            ? preview.straightPay
             : 0
-          : (holToday ? share : 0) + (holNext ? 1 - share : 0);
-  const autoPremium = Math.round(preview.straightPay * holShare * Math.max(0, pay.holidayMultiplier - 1) * 100) / 100;
+          : (holToday ? share * pre.straightPay : 0) + (holNext ? (1 - share) * post.straightPay : 0);
+  const autoPremium = Math.round(holStraight * Math.max(0, pay.holidayMultiplier - 1) * 100) / 100;
   const dayPay = preview.straightPay + preview.leavePay + preview.holidayPremium + autoPremium;
 
+  const avg = (x: { straightPay: number }) => x.straightPay / (preview.workedHours || 1);
   const setSeg = (i: number, s: Partial<WorkSegment>) => setDay({ ...day, segments: day.segments.map((x, k) => (k === i ? { ...x, ...s } : x)) });
 
   const save = async () => {
@@ -140,11 +143,11 @@ export function DayEditor({ date, data, onClose }: { date: string; data: AppData
                     <select
                       className="input"
                       value={s.rateId ?? 'custom'}
-                      onChange={(e) => setSeg(i, e.target.value === 'custom' ? { rateId: null, rate: s.rate ?? pay.baseRate } : { rateId: e.target.value, rate: null })}
+                      onChange={(e) => setSeg(i, e.target.value === 'custom' ? { rateId: null, rate: s.rate ?? baseRateOn(pay, date) } : { rateId: e.target.value, rate: null })}
                     >
                       {rates.map((r) => (
                         <option key={r.id} value={r.id}>
-                          {r.name} · ${r.rate.toFixed(2)}
+                          {r.name} · ${rateOn(r, date).toFixed(2)}
                         </option>
                       ))}
                       <option value="custom">Custom rate…</option>
@@ -215,7 +218,9 @@ export function DayEditor({ date, data, onClose }: { date: string; data: AppData
         </div>
         {overnight && preview.workedHours > 0 && (
           <p className="small ink2">
-            {Math.round(preview.workedHours * share * 100) / 100} h count on {fmtDay(date)} and {Math.round(preview.workedHours * (1 - share) * 100) / 100} h on {fmtDay(addDays(date, 1))}.
+            {Math.round(preview.workedHours * share * 100) / 100} h count on {fmtDay(date)}
+            {preview.raise ? ` at ${usd(avg(pre))}` : ''} and {Math.round(preview.workedHours * (1 - share) * 100) / 100} h on {fmtDay(addDays(date, 1))}
+            {preview.raise ? ` at ${usd(avg(post))}` : ''}.
           </p>
         )}
         <p className="tiny muted">Overtime is figured for the whole week on the paycheck screen.</p>

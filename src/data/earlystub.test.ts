@@ -118,4 +118,21 @@ describe('a pay stub uploaded before payday', () => {
     await upload();
     expect(data().coverage.bills!.steady!.perCheck).toBe(right.perCheck);
   });
+  it('after payday, the bills amount stays until that money is moved, even with savings done', async () => {
+    await upload();
+    const planned = data().plan.bills;
+    on('2027-01-01');
+    await store.put('transactions', { id: 'pay', date: '2027-01-01', description: 'PAYROLL DEPOSIT', merchant: '', amount: NET, category: 'paycheck', accountId: 'sp' } as never);
+    await runAutopilot();
+    await store.put('moves', { id: `${start}:save`, done: true, at: 1, auto: true });
+    let d = data();
+    expect(d.upcoming.period.payday).toBe('2027-01-15');
+    expect(d.lastBills).toMatchObject({ payday: '2027-01-01', planned, left: planned, done: false });
+    expect(d.movesFor).toMatchObject({ isPast: true, period: { payday: '2027-01-01' } });
+    expect(d.movesFor!.moves.find((m) => m.key === 'bills')).toMatchObject({ amount: planned, done: false });
+    await store.put('transactions', { id: 'mv', date: '2027-01-01', description: 'TRANSFER', merchant: '', amount: planned, category: 'transfer', accountId: 'bills' } as never);
+    d = data();
+    expect(d.lastBills).toMatchObject({ left: 0, done: true });
+    expect(d.movesFor).toMatchObject({ isPast: false, period: { payday: '2027-01-15' } });
+  });
 });

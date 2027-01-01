@@ -13,7 +13,7 @@ import { HouseholdCard } from '../HouseholdCard';
 import { WhyLine } from '../WhyLine';
 import { TightCard } from '../TightCard';
 import { periodByIndex } from '../../core/pay';
-import { monthlyBillsTotal } from '../../core/budget';
+import { monthlyBillsTotal, perCheckOf } from '../../core/budget';
 import { detectRecurring } from '../../core/analytics';
 import { fmtDay, fmtShort, addDays } from '../../core/dates';
 import { FOOD_PLAN_LABEL } from '../../core/food';
@@ -107,7 +107,7 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
             type="range"
             min={0}
             max={Math.max(0, Math.floor(plan.available))}
-            step={5}
+            step={1}
             value={plan.savings}
             aria-label="Savings this paycheck"
             onChange={(e) => void setSavingsOverride(upcoming.period, upcoming.net, upcoming.gross.gross, Number(e.target.value))}
@@ -193,7 +193,7 @@ export function PlanScreen({ data, go }: { data: AppData; go: GoTo }) {
           <div className="grow">
             <div className="eyebrow">Bills</div>
             <div className="strong">
-              {usd(monthly)} a month · {usd((monthly * 12) / 26)} per paycheck
+              {usd(monthly)} a month · {usd(perCheckOf(monthly))} per paycheck
             </div>
             <div className="tiny muted">
               {plan.billsDue.length

@@ -4,7 +4,7 @@ import { Check, FileText, TriangleAlert } from 'lucide-react';
 import { Field, NumberInput, Sheet, ToggleRow, useToast } from '../components';
 import { parsePaystub, deductionsFromStub, type ParsedPaystub } from '../../core/paystub';
 import { estimatePaycheck } from '../../core/paycheck';
-import { periodContaining } from '../../core/pay';
+import { allRates, periodContaining, stubRaise } from '../../core/pay';
 import { signedUsd, usd } from '../../core/money';
 import { fmtDay } from '../../core/dates';
 import { applyPaystub } from '../../data/groceryActions';
@@ -39,7 +39,7 @@ export function PaystubSheet({ data, onClose }: { data: AppData; onClose: () => 
   const [recordPaycheck, setRecordPaycheck] = useState(true);
   const [useRate, setUseRate] = useState(true);
 
-  const known = [data.settings.pay.baseRate, ...data.rates.map((r) => r.rate)];
+  const known = allRates(data.settings.pay, data.rates).flatMap((r) => [r.rate, ...(r.rateBefore ?? []).map((x) => x.rate)]);
   const parse = async (file: File, label = 'the stub') => {
     const { lines } = await linesFromFile(
       file,
@@ -89,8 +89,14 @@ export function PaystubSheet({ data, onClose }: { data: AppData; onClose: () => 
   const ref = stub?.periodStart ?? stub?.payDate ?? null;
   const period = ref ? periodContaining(data.settings.pay, ref) : null;
   const est = period ? estimatePaycheck(period, data.settings, data.rates, data.workdays, data.rulesFile) : null;
-  const baseHours = stub?.hours.find((h) => /reg/i.test(h.label) && h.rate);
-  const newRate = baseHours?.rate && Math.abs(baseHours.rate - data.settings.pay.baseRate) > 0.005 ? baseHours.rate : null;
+  // a rate Pebbles doesn't have: a raise from that period on, so the checks before it keep theirs
+  const raiseOn = (st: ParsedPaystub) =>
+    stubRaise(
+      data.settings.pay,
+      st,
+      [...data.paychecks.values()].some((p) => p.received && !!st.payDate && p.payday < st.payDate),
+    );
+  const newRate = stub ? raiseOn(stub) : null;
   const setLine = (i: number, patch: Partial<PaystubLine>) => stub && setStub({ ...stub, lines: stub.lines.map((l, k) => (k === i ? { ...l, ...patch } : l)) });
   const ded = stub ? deductionsFromStub(stub) : [];
 
@@ -118,11 +124,10 @@ export function PaystubSheet({ data, onClose }: { data: AppData; onClose: () => 
                 for (const [i, b] of sorted.entries()) {
                   const newest = i === sorted.length - 1;
                   const { warnings: _w, ...st } = b.stub!;
-                  const rate = st.hours.find((h) => /reg/i.test(h.label) && h.rate)?.rate ?? null;
                   const done = await applyPaystub(st, {
                     applyDeductions: newest,
                     recordPaycheck: true,
-                    updateBaseRate: newest && rate && Math.abs(rate - data.settings.pay.baseRate) > 0.005 ? rate : null,
+                    updateBaseRate: newest ? raiseOn(b.stub!) : null,
                   });
                   if (newest) notes.push(...done.filter((d) => !/Recorded/.test(d)));
                 }
@@ -335,7 +340,14 @@ export function PaystubSheet({ data, onClose }: { data: AppData; onClose: () => 
             onChange={setApplyDeductions}
           />
           <ToggleRow title="Record This Paycheck" hint="Used to fine-tune future estimates" on={recordPaycheck} onChange={setRecordPaycheck} />
-          {newRate && <ToggleRow title={`Update Your Base Rate to ${usd(newRate)}`} hint={`Pebbles has ${usd(data.settings.pay.baseRate)}`} on={useRate} onChange={setUseRate} />}
+          {newRate && (
+            <ToggleRow
+              title={`Update Your Base Rate to ${usd(newRate.rate)}`}
+              hint={newRate.from ? `From ${fmtDay(newRate.from)}. Earlier shifts stay at ${usd(newRate.was)}.` : `Pebbles has ${usd(newRate.was)}`}
+              on={useRate}
+              onChange={setUseRate}
+            />
+          )}
         </div>
       )}
     </Sheet>

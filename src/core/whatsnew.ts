@@ -8,6 +8,18 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: 16,
+    date: '2027-01-01',
+    title: 'Raises, exact amounts, and a steadier bills top-up',
+    items: [
+      'Amounts are never rounded anymore. Bills, top-ups and your money are to the cent, and savings go in as whole dollars.',
+      'Choose how much cushion stays in your Bills account, down to $0, in Settings → Budget.',
+      'Got a Raise (Pay → Paycheck) changes your rate from a date on. Older shifts keep their old rate.',
+      'After payday, the Bills card shows how much of that check is for bills and what’s still to move.',
+      'The top-up no longer jumps on payday before you’ve moved the money, and it comes down when the account doesn’t need it.',
+    ],
+  },
+  {
     id: 15,
     date: '2026-12-30',
     title: 'Upload a pay stub before payday',

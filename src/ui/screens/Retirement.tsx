@@ -9,7 +9,7 @@ import { monthlyBillsTotal } from '../../core/budget';
 import { ACCOUNT_ORDER as ORDER_US, ACCOUNT_ORDER_CA, SIMPLE_PORTFOLIO as PORTFOLIO_US, SIMPLE_PORTFOLIO_CA, firePlan, yearsToFiFromSavingsRate } from '../../core/fire';
 import { isCanada } from '../../core/canada';
 import { store } from '../../data/store';
-import { usd } from '../../core/money';
+import { aboutUsd } from '../../core/money';
 import type { FireSettings } from '../../core/types';
 
 /** Retirement planning, one answer at a time: where you'll land, your next step, then details on demand. */
@@ -91,23 +91,23 @@ export function RetirementView({ data }: { data: AppData }) {
         </div>
         <p className="small ink2" style={{ margin: '8px 0 0' }}>
           {empty
-            ? `Tap “Your numbers” to add your age and anything you already have in ${words().accounts}. To cover today’s ${usd(annualSpending / 12, true)} a month, you’d want about ${usd(plan.fi, true)} invested.`
+            ? `Tap “Your numbers” to add your age and anything you already have in ${words().accounts}. To cover today’s ${aboutUsd(annualSpending / 12)} a month, you’d want about ${aboutUsd(plan.fi)} invested.`
             : plan.fiAge == null
-              ? `With ${usd(monthlyInvest, true)} a month going in, savings won’t reach ${usd(plan.fi, true)}. Your next step below is the best way to change that.`
-              : `You’ll need about ${usd(plan.fi, true)} invested to cover ${usd(annualSpending / 12, true)} a month for life. You’re ${Math.round(plan.progress * 100)}% of the way there.`}
+              ? `With ${aboutUsd(monthlyInvest)} a month going in, savings won’t reach ${aboutUsd(plan.fi)}. Your next step below is the best way to change that.`
+              : `You’ll need about ${aboutUsd(plan.fi)} invested to cover ${aboutUsd(annualSpending / 12)} a month for life. You’re ${Math.round(plan.progress * 100)}% of the way there.`}
         </p>
         <div className="mt">
           <Progress value={plan.progress} color="var(--jade)" />
           <div className="row between tiny muted" style={{ marginTop: 4 }}>
-            <span>{usd(f.invested, true)} invested</span>
-            <span>Goal {usd(plan.fi, true)}</span>
+            <span>{aboutUsd(f.invested)} invested</span>
+            <span>Goal {aboutUsd(plan.fi)}</span>
           </div>
         </div>
         <Projection points={plan.projection} target={plan.fi} />
         <div className="stat-row mt">
-          <Stat label="Investing" value={`${usd(monthlyInvest, true)}/mo`} />
-          <Stat label={`At age ${f.retireAge}`} value={usd(plan.atRetireAge, true)} />
-          <Stat label="Pays You" value={`${usd(plan.incomeAtRetireAge / 12, true)}/mo`} />
+          <Stat label="Investing" value={`${aboutUsd(monthlyInvest)}/mo`} />
+          <Stat label={`At age ${f.retireAge}`} value={aboutUsd(plan.atRetireAge)} />
+          <Stat label="Pays You" value={`${aboutUsd(plan.incomeAtRetireAge / 12)}/mo`} />
         </div>
         <p className="tiny muted mt">All amounts are in today’s dollars.</p>
       </div>
@@ -137,12 +137,12 @@ export function RetirementView({ data }: { data: AppData }) {
 
       <Disclosure title="Different Ways to Retire">
         <div className="list">
-          <Row label="Lean" value={usd(plan.leanFi, true)} note="Covers bills, groceries and gas only" />
-          <Row label="Comfortable" value={usd(plan.fi, true)} note="Your life as it is today" />
-          <Row label="Roomy" value={usd(plan.fatFi, true)} note="1.5× today’s spending" />
+          <Row label="Lean" value={aboutUsd(plan.leanFi)} note="Covers bills, groceries and gas only" />
+          <Row label="Comfortable" value={aboutUsd(plan.fi)} note="Your life as it is today" />
+          <Row label="Roomy" value={aboutUsd(plan.fatFi)} note="1.5× today’s spending" />
           <Row
             label="Coast"
-            value={usd(plan.coastFi, true)}
+            value={aboutUsd(plan.coastFi)}
             note={plan.coastReached ? `Reached: growth alone gets you there by ${f.retireAge}` : `Have this much invested and growth alone gets you there by ${f.retireAge}`}
           />
         </div>
@@ -253,7 +253,7 @@ function NumbersSheet({ f, fromAccounts, lifestyle, onClose }: { f: FireSettings
             <NumberInput value={v.extraMonthly} onChange={(x) => up({ extraMonthly: x ?? 0 })} prefix="$" suffix="/mo" />
           </Field>
         </div>
-        <Field label="Spending in Retirement" hint={`Per year. Leave empty to use today’s ${usd(lifestyle, true)}.`}>
+        <Field label="Spending in Retirement" hint={`Per year. Leave empty to use today’s ${aboutUsd(lifestyle)}.`}>
           <NumberInput value={v.annualSpending} allowEmpty onChange={(x) => up({ annualSpending: x })} prefix="$" />
         </Field>
         <Disclosure title="Assumptions">

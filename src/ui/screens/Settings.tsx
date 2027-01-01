@@ -173,7 +173,7 @@ function PaySection({ s, set }: { s: Settings; set: (f: (s: Settings) => Setting
   return (
     <Section title="Pay">
       <div className="form-grid two">
-        <Field label="Base Hourly Rate">
+        <Field label="Base Hourly Rate" hint="Changes every shift. For a raise, use Pay → Paycheck → Got a Raise.">
           <NumberInput value={p.baseRate} onChange={(v) => set((x) => ({ ...x, pay: { ...x.pay, baseRate: v ?? 0 } }))} prefix="$" suffix="/hr" />
         </Field>
       </div>
@@ -758,6 +758,11 @@ function BudgetSection({ s, set }: { s: Settings; set: (f: (s: Settings) => Sett
         />
       </Field>
       {b.billsMode === 'even' && (
+        <Field label="Cushion to Keep in Bills" hint="The least the account may drop to. 0 keeps only what your bills need">
+          <NumberInput value={b.billsCushion ?? (COMMUNITY ? 50 : 0)} onChange={(v) => up({ billsCushion: Math.max(0, v ?? 0) })} prefix="$" />
+        </Field>
+      )}
+      {b.billsMode === 'even' && (
         <Field label="Most a Buffer Top-Up Adds to One Check" hint="Leave empty for about 10% of your take-home. A lower limit just makes the top-up run for more checks; bills still get paid">
           <NumberInput value={b.maxTopUp ?? null} onChange={(v) => up({ maxTopUp: v && v > 0 ? v : null })} prefix="$" />
         </Field>
@@ -765,9 +770,6 @@ function BudgetSection({ s, set }: { s: Settings; set: (f: (s: Settings) => Sett
       <div className="form-grid two">
         <Field label="Emergency Fund Goal" hint="Months of bills + essentials">
           <NumberInput value={b.emergencyMonths} onChange={(v) => up({ emergencyMonths: Math.max(1, v ?? 3) })} suffix="mo" />
-        </Field>
-        <Field label="Round Suggestions To">
-          <NumberInput value={b.roundTo} onChange={(v) => up({ roundTo: Math.max(1, v ?? 5) })} prefix="$" />
         </Field>
       </div>
     </Section>

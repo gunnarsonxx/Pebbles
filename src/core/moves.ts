@@ -23,6 +23,16 @@ export function moveId(period: Period, key: MoveKey): string {
   return `${period.start}:${key}`;
 }
 
+function billsDetail(o: Parameters<typeof paydayMoves>[0], through: string): string {
+  const m = o.billsMoved && !o.billsMoved.done ? o.billsMoved : null;
+  if (o.payInBills) {
+    if (m && m.left > 0) return `Move ${usd(m.left)} back in.`;
+    return m && m.out > 0 ? `Your check lands there. ${usd(m.out)} still to move out.` : 'Your check lands there. The rest moves out to savings and you.';
+  }
+  if (m && m.moved > 0) return `${usd(m.moved)} is in. ${usd(m.left)} still to move.`;
+  return o.billsSteady ? 'The same every check: it pays every bill in full, on time, all year.' : `Tops it up so every bill through ${through} is paid.`;
+}
+
 export function paydayMoves(opts: {
   period: Period;
   plan: PaycheckPlan;
@@ -33,6 +43,9 @@ export function paydayMoves(opts: {
   billsAccountName?: string | null; // a bills-only account you top up from each check
   billsThrough?: ISODate; // the top-up covers bills due before this payday
   billsSteady?: boolean; // the same amount every check
+  billsMoved?: { moved: number; left: number; out: number; done: boolean } | null; // how this check's bills money is going
+  payInBills?: boolean; // the check lands in the Bills account: the bills part stays, the rest moves out
+  spendingName?: string | null;
   debts?: { name: string; amount: number }[]; // this check's debt payments
   sweep?: { amount: number; from: string } | null; // last check's money you didn't spend, to save
 }): Move[] {
@@ -69,12 +82,12 @@ export function paydayMoves(opts: {
       plan.bills > 0
         ? {
             key: 'bills',
-            title: `Move ${usd(plan.bills, true)} to ${opts.billsAccountName}`,
-            detail: opts.billsSteady ? 'The same every check: it pays every bill in full, on time, all year.' : `Tops it up so every bill through ${through} is paid.`,
+            title: opts.payInBills ? `Leave ${exactUsd(plan.bills)} in ${opts.billsAccountName}` : `Move ${usd(plan.bills, true)} to ${opts.billsAccountName}`,
+            detail: billsDetail(opts, through),
             amount: plan.bills,
             checkable: true,
-            done: !!st('bills')?.done,
-            auto: !!st('bills')?.auto,
+            done: st('bills')?.done ?? !!opts.billsMoved?.done,
+            auto: st('bills')?.auto ?? !!opts.billsMoved?.done,
           }
         : {
             key: 'bills',
@@ -110,12 +123,12 @@ export function paydayMoves(opts: {
       auto: !!st('debt')?.auto,
     });
   }
-  // whole dollars that add up: keep = groceries/gas + the rest
-  const keep = Math.round(plan.essentials + Math.max(0, plan.personal));
-  const groceries = Math.min(keep, Math.round(plan.essentials));
+  // keep = groceries/gas + the rest
+  const keep = round2(plan.essentials + Math.max(0, plan.personal));
+  const groceries = Math.min(keep, round2(plan.essentials));
   moves.push({
     key: 'spend',
-    title: `Keep ${usd(keep, true)} for You`,
+    title: opts.payInBills && opts.spendingName ? `Move ${usd(keep, true)} to ${opts.spendingName} for You` : `Keep ${usd(keep, true)} for You`,
     detail:
       plan.personal > 0
         ? `${usd(groceries, true)} of it for groceries and gas; the other ${usd(keep - groceries, true)} is guilt-free.`
@@ -126,7 +139,7 @@ export function paydayMoves(opts: {
     auto: false,
   });
   if (bonusMonth && plan.personal > 50) {
-    const extra = round2(Math.floor((plan.personal * 0.5) / 5) * 5);
+    const extra = Math.floor(plan.personal * 0.5);
     moves.push({
       key: 'bonus',
       title: `Bonus Paycheck Month: Move ${usd(extra, true)} More to ${savingsName}`,

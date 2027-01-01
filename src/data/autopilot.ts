@@ -1,3 +1,4 @@
+import { round2 } from '../core/money';
 import { normalizeSettings } from '../core/defaults';
 import { saveSettings } from './actions';
 import { computeWithholding } from '../core/tax';
@@ -37,7 +38,8 @@ function snapshotOf(d: AppData): Snapshot {
     debt: d.plan.debt,
     topUp: d.coverage.bills?.steady?.catchUp?.perCheck ?? 0,
     mode: b.billsAccountId && b.billsMode === 'even' ? 'even' : 'due',
-    balance: d.coverage.bills?.balance ?? null,
+    // (as it'll be once the last check's money is where it goes, so moving it around isn't a change)
+    balance: d.coverage.bills ? round2(d.coverage.bills.balance + (d.lastBills ? d.lastBills.left - d.lastBills.out : 0)) : null,
     accountName: d.coverage.bills?.account.name ?? 'the Bills account',
     bills: Object.fromEntries(
       d.bills
@@ -315,8 +317,8 @@ export async function runAutopilot(): Promise<void> {
           const id = moveId(m.period, 'sweep');
           const before = balanceBefore(hist, m.period.payday);
           if (!store.get('moves', id) && before) {
-            // keep a little cushion; round down to $5
-            const left = Math.floor(Math.max(0, before.available - 25) / 5) * 5;
+            // keep a little cushion
+            const left = Math.floor(Math.max(0, before.available - 25));
             await store.put('moves', { id, done: false, at: Date.now(), auto: false, amount: left >= 10 ? left : 0 });
           }
         }
