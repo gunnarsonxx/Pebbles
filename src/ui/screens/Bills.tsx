@@ -22,7 +22,7 @@ import {
 import { detectRecurring, type RecurringCandidate } from '../../core/analytics';
 import { payLaterPurchases } from '../../core/paypal';
 import { CATEGORIES, categoryOf } from '../../core/categories';
-import { addDays, addMonths, dayOfWeek, diffDays, dowName, fmtDay, fmtMonth, fmtShort, makeDate, daysInMonth, relativeDays, today as todayISO } from '../../core/dates';
+import { addDays, addMonths, dayOfWeek, diffDays, dowName, fmtDay, fmtMonth, fmtShort, makeDate, daysInMonth, relativeDays, today as todayISO, today } from '../../core/dates';
 import { usd } from '../../core/money';
 import { billsCalendar } from '../../core/ics';
 import { billPaid, cashAmount, comingOut, earlyWindow, paidByHand } from '../../core/coverage';
@@ -438,7 +438,8 @@ export function BillSheet({ bill, onClose, steadyIf }: { bill: Bill; onClose: ()
               const named = { ...b, ...auto, name: b.name.trim() };
               await saveBill(isNew ? named : keepTracking(bill, named, store.list('transactions')));
               // sending rent on a different day changes what the Bills account needs: work the top-up out fresh
-              if ((b.sendDaysLate ?? 0) !== (bill.sendDaysLate ?? 0)) await saveSettings((x) => ({ ...x, budget: { ...x.budget, billsTopUp: null } }));
+              if ((b.sendDaysLate ?? 0) !== (bill.sendDaysLate ?? 0) || (b.sendMoves?.length ?? 0) !== (bill.sendMoves?.length ?? 0))
+                await saveSettings((x) => ({ ...x, budget: { ...x.budget, billsTopUp: null } }));
               onClose();
             }}
           >
@@ -591,7 +592,35 @@ export function BillSheet({ bill, onClose, steadyIf }: { bill: Bill; onClose: ()
               Only use Rent to Them for the rent itself. To take half of this bill off rent, pick Split It.
             </p>
           )}
-          {b.toRoommate && <SendDay b={b} setB={setB} steadyIf={steadyIf} />}
+          {b.toRoommate ? (
+            <SendDay b={b} setB={setB} steadyIf={steadyIf} />
+          ) : (
+            !b.installments && (
+              <div className="mt">
+                <Field label="Can Wait" hint="Days it can go out late with no fee. Only used to skip a top-up, and only if you say so.">
+                  <NumberInput value={b.flexDays ?? 0} onChange={(v) => setB({ ...b, flexDays: Math.min(30, Math.max(0, Math.round(v ?? 0))) || null })} suffix="days" />
+                </Field>
+              </div>
+            )
+          )}
+          {(b.sendMoves ?? []).filter((m) => addDays(m.due, m.days) >= today()).length > 0 && (
+            <div className="coverage-math mt">
+              <div className="small strong">Waiting for Payday</div>
+              {b
+                .sendMoves!.filter((m) => addDays(m.due, m.days) >= today())
+                .map((m) => (
+                  <div key={m.due} className="row between small">
+                    <span className="num">
+                      {fmtDay(m.due)} → {fmtDay(addDays(m.due, m.days))}
+                      {m.due.slice(0, 4) !== today().slice(0, 4) ? ` ’${m.due.slice(2, 4)}` : ''}
+                    </span>
+                    <button className="link-btn tiny" onClick={() => setB({ ...b, sendMoves: b.sendMoves!.filter((x) => x.due !== m.due) })}>
+                      Undo
+                    </button>
+                  </div>
+                ))}
+            </div>
+          )}
           {split && (
             <div className="col gap-l mt">
               <Field label="Your Share" hint={`You pay ${usd(yourAmount(b))} of ${usd(b.amount)}`}>
@@ -640,15 +669,17 @@ function SendDay({ b, setB, steadyIf }: { b: Bill; setB: (b: Bill) => void; stea
   const options = useMemo(() => {
     const others = store.list('bills').filter((x) => x.id !== b.id);
     return Array.from({ length: Math.max(1, Math.min(fee, 15)) }, (_, k) => {
-      const st = steadyIf?.([...others, { ...b, sendDaysLate: k }]) ?? null;
+      const st = steadyIf?.([...others, { ...b, sendDaysLate: k, sendMoves: undefined }]) ?? null;
       return { k, topUp: st ? (st.catchUp ? `${usd(st.catchUp.perCheck, true)} × ${st.catchUp.checks} check${st.catchUp.checks === 1 ? '' : 's'}` : 'none') : null };
     });
   }, [b.id, b.amount, b.dueDay, b.frequency, b.active, fee, steadyIf]);
-  const cur = options.find((o) => o.k === now);
+  const some = !!b.sendMoves?.some((m) => addDays(m.due, m.days) >= today());
+  const cur = some ? undefined : options.find((o) => o.k === now);
   return (
     <div className="form-grid two mt">
       <Field label="When You Send It" hint={cur?.topUp ? `Top-up this way: ${cur.topUp}` : undefined}>
-        <select className="input" value={now} onChange={(e) => setB({ ...b, sendDaysLate: Number(e.target.value) || undefined })}>
+        <select className="input" value={some ? 'some' : now} onChange={(e) => setB({ ...b, sendDaysLate: Number(e.target.value) || undefined, sendMoves: undefined })}>
+          {some && <option value="some">{now ? `${now} day${now === 1 ? '' : 's'} later` : 'The day it’s due'}, except below</option>}
           {options.map((o) => (
             <option key={o.k} value={o.k}>
               {o.k === 0 ? 'The day it’s due' : `${o.k} day${o.k === 1 ? '' : 's'} later`}

@@ -8,6 +8,16 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: 19,
+    date: '2027-01-01',
+    title: 'Skip a top-up by moving a bill',
+    items: [
+      'When bills need a top-up, or run short before payday, the Bills card shows which bills could wait and what each check would be instead.',
+      'Rent to a roommate can wait for payday in just the months that need it, always before late fees.',
+      'Any other bill: set how many days it Can Wait when you edit it.',
+    ],
+  },
+  {
     id: 18,
     date: '2027-01-01',
     title: 'Your check’s card shows what really happened',

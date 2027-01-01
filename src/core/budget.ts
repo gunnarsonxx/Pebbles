@@ -138,9 +138,17 @@ export function billDueDates(b: Bill, from: ISODate, to: ISODate): ISODate[] {
 
 /** When a bill's money leaves: its due date, or the day you send it when that's later (rent to a roommate). */
 export function cashDates(b: Bill, from: ISODate, to: ISODate): { due: ISODate; date: ISODate }[] {
-  const late = b.toRoommate ? Math.max(0, b.sendDaysLate ?? 0) : 0;
-  return billDueDates(b, addDays(from, -late), addDays(to, -late)).map((due) => ({ due, date: late ? addDays(due, late) : due }));
+  const most = Math.max(0, b.toRoommate ? (b.sendDaysLate ?? 0) : 0, ...(b.sendMoves ?? []).map((m) => m.days));
+  return billDueDates(b, addDays(from, -most), to)
+    .map((due) => ({ due, date: addDays(due, daysLate(b, due)) }))
+    .filter((x) => x.date >= from && x.date < to);
 }
+
+/** How many days after this due date the money goes out: moved just this once, or the day you always send it. */
+export const daysLate = (b: Bill, due: ISODate) => Math.max(0, b.sendMoves?.find((m) => m.due === due)?.days ?? (b.toRoommate ? (b.sendDaysLate ?? 0) : 0));
+
+/** How many days a bill can wait with no fee (0 = it has to go out on its due date). */
+export const canWait = (b: Bill) => (b.installments ? 0 : b.toRoommate ? Math.max(0, lateFeeDays(b) - 1) : Math.max(0, b.flexDays ?? 0));
 
 /** Late fees on rent start this many days after it's due, unless you set your own. */
 export const lateFeeDays = (b: Bill) => b.lateFeeDays ?? 7;

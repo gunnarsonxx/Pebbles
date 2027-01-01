@@ -1,3 +1,4 @@
+import { waysOut, type WayOut } from '../core/flex';
 import { spendTxns, type SpendTxn } from '../core/spendview';
 import { COMMUNITY } from '../core/edition';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
@@ -183,6 +184,8 @@ export interface AppData {
   forecastWith: (goals: Goal[], extraPerCheck: number) => Map<string, GoalForecast>;
   /** the same-every-check plan worked out fresh for a changed set of bills (null when bills aren't set up that way) */
   steadyIf: (bills: Bill[]) => SteadyPlan | null;
+  /** ways to skip a top-up or a shortfall by letting a bill wait (worked out when asked) */
+  waysOut: () => WayOut[];
   planFor: (index: number) => {
     period: Period;
     estimate: PaycheckEstimate;
@@ -423,6 +426,23 @@ export function computeData(version: number, today: ISODate): AppData {
         })
       : null;
   if (cov.bills) cov.bills.steady = steady;
+  let waysFound: WayOut[] | null = null;
+  const ways = () =>
+    (waysFound ??=
+      settings.budget.billsAccountId && cov.bills
+        ? waysOut({
+            bills,
+            txns,
+            today,
+            paydays: Array.from({ length: 60 }, (_, k) => periodByIndex(settings.pay, nextIdx + k).payday),
+            need: (bs) => {
+              const s = steadyIf(bs);
+              if (s) return { gap: Math.max(0, round2(s.shouldHave - cov.bills!.balance - incoming)), short: s.shortNow, worst: s.bufferFor, perCheck: s.perCheck, topUp: s.catchUp };
+              const c = coverage({ ...covOpts, bills: withPartner(bs, shared, home, today), reserved: lastMoved?.out ?? 0 }).bills;
+              return c && { gap: c.shortNow, short: c.shortNow, worst: addDays(nextPayday, -1), perCheck: c.topUp, topUp: null };
+            },
+          })
+        : []);
   const topUpFor = (payday: string) =>
     !settings.budget.billsAccountId || !cov.bills ? null : steady && payday <= nextPayday ? steady.perCheck : payday === nextPayday ? cov.bills.topUp : payday < nextPayday ? cov.bills.shortNow : null;
   // ONE plan for the next paycheck, used by every card: the recorded stub pay when there is one, else the estimate
@@ -950,6 +970,7 @@ export function computeData(version: number, today: ISODate): AppData {
     savingsAvg,
     forecastWith,
     steadyIf,
+    waysOut: ways,
     lastBills: lastMoved,
     planFor,
     version,

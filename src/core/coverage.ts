@@ -5,7 +5,7 @@
 //    payday, is what's yours. Bills money is never counted as spending money.
 import { ownMoves, payInto } from './actual';
 import { showsUpIn } from './billnames';
-import { amountOn, billDueDates, cashDates, lateFeeDays, roommateTransfer, yourAmount } from './budget';
+import { amountOn, billDueDates, canWait, cashDates, lateFeeDays, roommateTransfer, yourAmount } from './budget';
 import { PAY_APPS } from './analytics';
 import { addDays, diffDays, addMonths } from './dates';
 import { round2, ceilCents } from './money';
@@ -186,8 +186,11 @@ export const paidByHand = (b: Bill, due: ISODate) => !!(b.paidThrough && due <= 
  * you meant to send it, until it's sent or late fees would have started, so it never quietly drops out of the plan.
  */
 export function comingOut(b: Bill, today: ISODate, to: ISODate): { due: ISODate; date: ISODate; overdue: boolean }[] {
-  const from = b.toRoommate && b.sendDaysLate ? addDays(today, Math.min(0, b.sendDaysLate - lateFeeDays(b))) : today;
-  const list = cashDates(b, from, to).map((x) => ({ ...x, date: x.date < today ? today : x.date, overdue: x.date < today }));
+  const moves = !!b.sendDaysLate || !!b.sendMoves?.length;
+  const grace = b.toRoommate ? lateFeeDays(b) : canWait(b) + 1;
+  const list = cashDates(b, moves ? addDays(today, -grace) : today, to)
+    .filter((x) => x.date >= today || (x.date > x.due && x.due >= addDays(today, -grace)))
+    .map((x) => ({ ...x, date: x.date < today ? today : x.date, overdue: x.date < today }));
   // one you said isn't paid, though its day has passed: the money still has to leave
   const missed = b.notPaidFor;
   if (missed && missed < today && missed >= addDays(today, -30) && !list.some((x) => x.due === missed)) list.unshift({ due: missed, date: today, overdue: true });

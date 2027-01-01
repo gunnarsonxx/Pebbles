@@ -479,6 +479,8 @@ export interface Bill {
   fromRent?: boolean; // the roommate's share comes out of what you send them for rent
   toRoommate?: boolean; // you pay this to your roommate (e.g. rent by Venmo)
   sendDaysLate?: number; // rent to a roommate: how many days after it's due you send it
+  sendMoves?: { due: ISODate; days: number }[]; // only these due dates go out this many days later (to skip a top-up)
+  flexDays?: number | null; // any other bill that can wait this many days with no fee
   lateFeeDays?: number | null; // when late fees start, in days after it's due (7 if not set)
   amountReminder?: import('./billPrompt').AmountReminder | null; // ask for the new amount each month (utilities)
   installments?: { first: ISODate; count: number } | null; // temporary (Pay in 4, a payment plan): this many payments from `first`, then it's done

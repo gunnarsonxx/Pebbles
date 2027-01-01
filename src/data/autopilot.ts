@@ -44,7 +44,17 @@ function snapshotOf(d: AppData): Snapshot {
     bills: Object.fromEntries(
       d.bills
         .filter((x) => x.active && !planFinished(x, today()))
-        .map((x) => [x.id, { ...(x.installments ? { temp: true } : {}), n: x.name, amt: yourAmount(x), day: x.dueDay, late: x.sendDaysLate ?? 0 }]),
+        .map((x) => [
+          x.id,
+          {
+            ...(x.installments ? { temp: true } : {}),
+            n: x.name,
+            amt: yourAmount(x),
+            day: x.dueDay,
+            late: x.sendDaysLate ?? 0,
+            ...(x.sendMoves?.length ? { mv: x.sendMoves.map((m) => `${m.due}+${m.days}`).join(',') } : {}),
+          },
+        ]),
     ),
     goals: Object.fromEntries(d.goals.filter((g) => !g.archived && !g.completedAt).map((g) => [g.id, { n: g.name, t: g.target, d: g.targetDate, b: g.boost ?? 0 }])),
     partner: d.home?.theirBillsPerCheck ?? 0,

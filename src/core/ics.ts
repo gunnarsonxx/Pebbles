@@ -20,7 +20,7 @@ const day = (d: ISODate) => d.replace(/-/g, '');
 const money = (n: number) => `$${n.toFixed(2)}`;
 
 function firstDue(b: Bill, from: ISODate): ISODate {
-  return cashDates(b, from, addDays(from, 400))[0]?.date ?? from;
+  return cashDates({ ...b, sendMoves: undefined }, from, addDays(from, 400))[0]?.date ?? from;
 }
 
 function rrule(b: Bill, start: ISODate): string {
@@ -54,6 +54,21 @@ export function billsCalendar(bills: Bill[], today: ISODate, firstPayday?: ISODa
     if (left === 0) continue;
     const start = firstDue(b, today);
     const amt = yourAmount(b);
+    // a payment moved just once: taken off its usual day and put on the day it really goes out
+    const moved = (b.sendMoves ?? [])
+      .map((m) => ({ usual: cashDates({ ...b, sendMoves: undefined }, m.due, addDays(m.due, 32))[0]?.date ?? m.due, to: addDays(m.due, m.days) }))
+      .filter((m) => m.usual >= start);
+    for (const m of moved)
+      lines.push(
+        'BEGIN:VEVENT',
+        `UID:pebbles-bill-${b.id}-${day(m.to)}@pebbles.app`,
+        `DTSTAMP:${stamp}`,
+        `DTSTART;VALUE=DATE:${day(m.to)}`,
+        `DTEND;VALUE=DATE:${day(addDays(m.to, 1))}`,
+        fold(`SUMMARY:${esc(`${b.name} ${money(b.amount)}`)}`),
+        'TRANSP:TRANSPARENT',
+        'END:VEVENT',
+      );
     lines.push(
       'BEGIN:VEVENT',
       `UID:pebbles-bill-${b.id}@pebbles.app`,
@@ -61,6 +76,7 @@ export function billsCalendar(bills: Bill[], today: ISODate, firstPayday?: ISODa
       `DTSTART;VALUE=DATE:${day(start)}`,
       `DTEND;VALUE=DATE:${day(addDays(start, 1))}`,
       left != null ? `${rrule(b, start)};COUNT=${left}` : rrule(b, start),
+      ...moved.map((m) => `EXDATE;VALUE=DATE:${day(m.usual)}`),
       fold(`SUMMARY:${esc(`${b.name} ${money(b.amount)}${amt !== b.amount ? ` (your share ${money(amt)})` : ''}${b.autopay ? ' · autopay' : ''}`)}`),
       fold(`DESCRIPTION:${esc('From Pebbles. Change bills in Pebbles, then add the calendar again.')}`),
       'TRANSP:TRANSPARENT',

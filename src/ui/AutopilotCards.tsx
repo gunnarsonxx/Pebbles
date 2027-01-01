@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import { SavingsGraph, SplitBar } from './charts';
 import { WhyLine } from './WhyLine';
+import { WaysOut } from './WaysOut';
 import { isPartnerBill } from '../core/household';
 import { Field, GemIcon, NumberInput, Segmented, Sheet, useToast } from './components';
 import { store } from '../data/store';
@@ -577,6 +578,7 @@ export function CoverageCard({ data, part }: { data: AppData; part?: 'now' | 'ah
                 ? `Move ${usd(planned, true)} to ${b.account.name} From ${NextCheck} Check`
                 : `${b.account.name} Covers Every Bill Through ${through}`}
       </div>
+      {((showNow && b.shortNow > 0) || (showAhead && b.shortNow <= 0)) && <WaysOut data={data} />}
       {showAhead && <WhyLine data={data} only={['bills']} />}
       {showAhead && st && b.status !== 'short' && <SteadyBreakdown st={st} balance={b.balance} />}
       {showAhead && st?.stillShort && b.status !== 'short' && (
