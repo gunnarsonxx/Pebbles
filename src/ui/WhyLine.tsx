@@ -6,13 +6,14 @@ import type { Change } from '../core/types';
 import { Sheet } from './components';
 
 /** One line saying why a number moved, while it's news. Tap it for the earlier ones. */
-export function WhyLine({ data, only }: { data: AppData; only: Change['key'][] }) {
+export function WhyLine({ data, only, payday }: { data: AppData; only: Change['key'][]; payday?: string }) {
   const [open, setOpen] = useState(false);
   const mine = data.changes.filter((c) => only.includes(c.key));
+  // (on a card about one check, only news about that check)
   // only while it still ends at the number on screen
   const now = { bills: data.plan.bills, savings: data.plan.savings, pay: data.plan.net };
   const news = mine.find((c) => c.date >= addDays(data.today, -6) && Math.abs(c.to - now[c.key]) < 1);
-  if (!news) return null;
+  if (!news || (payday && news.payday !== payday)) return null;
   return (
     <>
       <button className="why-line" onClick={() => setOpen(true)}>

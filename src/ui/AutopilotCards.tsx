@@ -39,13 +39,17 @@ import { Browser } from '@capacitor/browser';
 import type { Standing } from '../core/guidelines';
 
 /** The steps for a paycheck: what to move where, checked off by you or by your bank. */
-export function MovesList({ data, m }: { data: AppData; m: NonNullable<AppData['movesFor']> }) {
+export function MovesList({ data, m }: { data: AppData; m: Pick<NonNullable<AppData['movesFor']>, 'period' | 'plan' | 'moves'> }) {
   const { period, plan, moves } = m;
   return (
     <div className="list">
       {moves.map((mv) => (
         <div key={mv.key} className="list-item" style={{ alignItems: 'flex-start' }}>
-          {mv.checkable ? (
+          {!mv.checkable && mv.done ? (
+            <div className="icon-btn" style={{ marginTop: -6, cursor: 'default' }}>
+              <CircleCheck style={{ color: 'var(--good)' }} />
+            </div>
+          ) : mv.checkable ? (
             <button
               className="icon-btn"
               style={{ marginTop: -6 }}
@@ -65,10 +69,10 @@ export function MovesList({ data, m }: { data: AppData; m: NonNullable<AppData['
             </div>
           )}
           <div className="grow">
-            <div className="strong" style={mv.done ? { textDecoration: 'line-through', color: 'var(--ink-3)' } : undefined}>
+            <div className="strong" style={mv.done && mv.checkable ? { textDecoration: 'line-through', color: 'var(--ink-3)' } : undefined}>
               {mv.title}
             </div>
-            <div className="small muted">{mv.detail}</div>
+            {mv.detail && <div className="small muted">{mv.detail}</div>}
             {mv.done && mv.auto && (
               <div className="tiny good row gap-s">
                 <Check size={12} /> Spotted in your bank, checked off for you
@@ -86,7 +90,13 @@ export function PaydayCard({ data, onDetails }: { data: AppData; onDetails: () =
   const m = data.movesFor;
   const plan = m?.plan ?? data.plan;
   const payday = m?.period.payday ?? data.upcoming.period.payday;
-  const mine = yourMoney(plan.essentials, plan.personal);
+  // once it's known where the money went, this shows that, not the plan
+  const h = m?.happened ?? null;
+  const shown = h ?? { bills: plan.bills, savings: plan.savings, debt: plan.debt, essentials: plan.essentials, enjoy: Math.max(0, plan.personal) };
+  const net = h?.net ?? plan.net;
+  const mine = yourMoney(shown.essentials, shown.enjoy);
+  const waiting = !h && data.lastBills?.payday === payday && data.lastBills.behind;
+  const [entering, setEntering] = useState(false);
   const steps = m?.moves.filter((x) => x.checkable) ?? [];
   const left = steps.filter((x) => !x.done).length;
   const here = payday <= data.today; // it has landed: this is when there's something to do
@@ -96,42 +106,55 @@ export function PaydayCard({ data, onDetails }: { data: AppData; onDetails: () =
     <div className="card mt">
       <div className="card-head">
         <div>
-          <div className="eyebrow">Payday Plan · {fmtDay(payday)}</div>
-          <div className="small muted">{here && steps.length > 0 && !left ? 'All done until next payday' : `How ${usd(plan.net, true)} splits up`}</div>
+          <div className="eyebrow">
+            {h ? 'Your Check' : 'Payday Plan'} · {fmtDay(payday)}
+          </div>
+          <div className="small muted">{h ? `Where ${usd(net, true)} went` : here && steps.length > 0 && !left ? 'All done until next payday' : `How ${usd(net, true)} splits up`}</div>
         </div>
         <button className="btn ghost small" onClick={onDetails}>
           Details <ChevronRight />
         </button>
       </div>
       <SplitBar
-        total={plan.net}
+        total={net}
         parts={[
           {
             key: 'bills',
             label: 'Bills',
-            value: plan.bills,
+            value: shown.bills,
             color: 'var(--sapphire)',
-            hint: plan.billsTopUp && plan.bills > 0 ? `Into ${data.coverage.bills?.account.name ?? 'your Bills account'}` : undefined,
+            hint: plan.billsTopUp && shown.bills > 0 ? `${h ? 'In' : 'Into'} ${data.coverage.bills?.account.name ?? 'your Bills account'}` : undefined,
           },
           {
             key: 'you',
             label: 'Your Money',
-            value: plan.essentials + Math.max(0, plan.personal),
+            value: shown.essentials + shown.enjoy,
             color: 'var(--amethyst)',
             hint: `${usd(mine.basics, true)} groceries & gas · ${usd(mine.enjoy, true)} to enjoy`,
           },
-          { key: 'save', label: 'Savings', value: plan.savings, color: 'var(--jade)', hint: `${Math.round(plan.savingsRate * 100)}% of take-home` },
-          ...(plan.debt > 0 ? [{ key: 'debt', label: 'Debt', value: plan.debt, color: 'var(--spend)' }] : []),
+          { key: 'save', label: 'Savings', value: shown.savings, color: 'var(--jade)', hint: `${net > 0 ? Math.round((shown.savings / net) * 100) : 0}% of take-home` },
+          ...(shown.debt > 0 ? [{ key: 'debt', label: 'Debt', value: shown.debt, color: 'var(--spend)' }] : []),
         ]}
       />
-      <WhyLine data={data} only={['bills', 'savings']} />
+      {waiting && (
+        <div className="mt-s">
+          <p className="tiny muted" style={{ margin: '0 0 6px' }}>
+            This is still the plan, not what happened.
+          </p>
+          <button className="btn small" onClick={() => setEntering(true)}>
+            Enter What Happened
+          </button>
+        </div>
+      )}
+      {entering && m && <ActualSheet data={data} period={m.period} planNet={plan.net} start={{ net: plan.net, bills: plan.bills, savings: plan.savings }} onClose={() => setEntering(false)} />}
+      <WhyLine data={data} only={['bills', 'savings']} payday={payday} />
       {data.advances && data.advances.taken > 0 && payday === data.upcoming.period.payday && (
         <p className="tiny muted mt-s">
           {usd(data.advances.taken)} already taken early with DailyPay{data.advances.fees ? ` (+${usd(data.advances.fees)} fees)` : ''}, so this check is that much smaller.
         </p>
       )}
-      {plan.shortfall > 0 && <p className="small bad mt">Short by {usd(plan.shortfall)} this check. See Details for ideas.</p>}
-      {m && m.moves.length > 0 && (
+      {!h && plan.shortfall > 0 && <p className="small bad mt">Short by {usd(plan.shortfall)} this check. See Details for ideas.</p>}
+      {m && (h ? steps.length > 0 : m.moves.length > 0) && (
         <>
           <button className="fold-head mt" style={{ minHeight: 44, borderTop: '1px solid var(--line)', paddingTop: 10 }} onClick={() => setOpen(!showing)} aria-expanded={showing}>
             <span className="strong small">What to Do {here ? 'Now' : 'on Payday'}</span>
@@ -435,15 +458,23 @@ function LastCheckBills({ data, l, account }: { data: AppData; l: NonNullable<Ap
   };
   const direct = l.check != null;
   const went = direct ? round2(l.check! - l.moved) : l.moved;
+  const h = data.movesFor?.period.payday === l.payday ? data.movesFor.happened : null;
   return (
     <div style={{ marginBottom: 14 }}>
       <div className="eyebrow">From Your {fmtShort(l.payday)} Check</div>
       <div className="coverage-math mt-s">
-        <div className="row between small">
-          <span className="strong">{direct ? `Leave in ${account}` : `Move to ${account}`}</span>
-          <span className="num strong">{exactUsd(l.planned)}</span>
-        </div>
-        {went > 0 && (
+        {h ? (
+          <div className="row between small">
+            <span className="strong">{direct ? `Left in ${account}` : `Went to ${account}`}</span>
+            <span className="num strong">{exactUsd(h.bills)}</span>
+          </div>
+        ) : (
+          <div className="row between small">
+            <span className="strong">{direct ? `Leave in ${account}` : `Move to ${account}`}</span>
+            <span className="num strong">{exactUsd(l.planned)}</span>
+          </div>
+        )}
+        {!h && went > 0 && (
           <div className="row between small">
             <span>{direct ? 'Moved out so far' : 'Moved in so far'}</span>
             <span className="num">{usd(went)}</span>
@@ -944,10 +975,10 @@ function ActualSheet({
           <Field label="Take-Home That Came In">
             <NumberInput value={net} onChange={setNet} prefix="$" money allowEmpty />
           </Field>
-          <Field label="Moved to Bills">
+          <Field label="Went to Bills">
             <NumberInput value={bills} onChange={setBills} prefix="$" money allowEmpty />
           </Field>
-          <Field label="Moved to Savings">
+          <Field label="Went to Savings">
             <NumberInput value={savings} onChange={setSavings} prefix="$" money allowEmpty />
           </Field>
           <Field label="Left for You">

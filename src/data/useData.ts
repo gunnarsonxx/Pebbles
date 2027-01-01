@@ -47,7 +47,7 @@ import { BUNDLED_GUIDELINES, checkGuidelines, isValidGuidelines, type GuidelineC
 import { goalsAccount, interestNextMonth, reconcile, type Reconcile } from '../core/savingsAccount';
 import { paydayMoves, type Move } from '../core/moves';
 import { billsDueBetween, threePaycheckMonths } from '../core/budget';
-import { actualSplit, payInto } from '../core/actual';
+import { actualSplit, payInto, actualView } from '../core/actual';
 import { estimateReturn, type ReturnEstimate } from '../core/taxreturn';
 import type { DriveEntry, GasPrice, PantryItem, ShopItem, Staple } from '../core/types';
 import { paypalFundingAccount, paypalInFlight, withInFlight, type InFlight } from '../core/paypal';
@@ -153,7 +153,8 @@ export interface AppData {
   goalsAccount: Account | null;
   interestMonthly: number;
   reconcile: Reconcile | null;
-  movesFor: { period: Period; estimate: PaycheckEstimate; plan: PaycheckPlan; moves: Move[]; isPast: boolean } | null;
+  /** `happened`: where that check really went, once you've said or your bank shows it's all moved */
+  movesFor: { period: Period; estimate: PaycheckEstimate; plan: PaycheckPlan; moves: Move[]; isPast: boolean; happened: ReturnType<typeof actualView> | null } | null;
   /** Look back at an earlier paycheck: the plan as it was when that check came in (or rebuilt, if Pebbles didn't save one), with its moves. */
   /** every goal's saved-by date, from walking your savings forward check by check */
   goalForecast: Map<string, GoalForecast>;
@@ -372,7 +373,7 @@ export function computeData(version: number, today: ISODate): AppData {
         net: landedRec?.actualNet ?? null,
         payday: landed.payday,
         today,
-        checked: movesState.get(`${landed.start}:bills`)?.done ?? null,
+        checked: movesState.get(`${landed.start}:bills`)?.done ?? (landedRec?.actual ? true : null),
         txns,
         billsAccountId: settings.budget.billsAccountId ?? null,
         balance: rawBills ? (rawBills.available ?? rawBills.balance) : null,
@@ -529,12 +530,34 @@ export function computeData(version: number, today: ISODate): AppData {
       })
     : plan;
   const bonusMonth = threePaycheckMonths(Array.from({ length: 4 }, (_, k) => periodByIndex(settings.pay, mPeriod.index - 1 + k).payday)).includes(mPeriod.payday.slice(0, 7));
+  // what really happened with a past check: what you entered, else what the bank shows moved to bills and savings
+  const actualFor = (period: Period, net: number) => {
+    const rec = paychecks.get(period.start);
+    if (rec?.actual) return { net: rec.actual.net, bills: rec.actual.bills, savings: rec.actual.savings, source: 'you' as const };
+    if (period.payday > today) return null;
+    const a = actualSplit({
+      txns,
+      payday: period.payday,
+      nextPayday: periodByIndex(settings.pay, period.index + 1).payday,
+      billsAccountId: settings.budget.billsAccountId ?? rawBills?.id ?? null, // your pick, else the account Pebbles found for bills
+      savingsAccountId: gAcct?.id ?? null,
+      net,
+    });
+    return a.bills > 0 || a.savings > 0 ? { net, bills: a.bills, savings: a.savings, source: 'bank' as const } : null;
+  };
+  const mMoved = lastMoved?.payday === mPeriod.payday ? lastMoved : null;
+  const mActual = cameIn(mRecord, today) ? actualFor(mPeriod, mPlan.net) : null;
+  // the bank's side counts once the moving is done and it has listed all of it; what you entered counts right away
+  const mSettled = mActual && (mActual.source === 'you' || (!mMoved?.behind && (!mMoved || mMoved.done) && (mPlan.savings <= 0 || !!movesState.get(`${mPeriod.start}:save`)?.done)));
+  const happened = mActual && mSettled ? actualView(mPlan, mActual) : null;
   movesFor = {
     period: mPeriod,
     estimate: mEstimate,
     plan: mPlan,
     isPast: usePrev,
+    happened,
     moves: paydayMoves({
+      happened,
       period: mPeriod,
       plan: mPlan,
       goals,
@@ -557,21 +580,6 @@ export function computeData(version: number, today: ISODate): AppData {
   };
 
   const savingsName = gAcct ? (gAcct.institution && /marcus|goldman/i.test(gAcct.institution + gAcct.name) ? 'Marcus' : gAcct.name) : 'savings';
-  // what really happened with a past check: what you entered, else what the bank shows moved to bills and savings
-  const actualFor = (period: Period, net: number) => {
-    const rec = paychecks.get(period.start);
-    if (rec?.actual) return { net: rec.actual.net, bills: rec.actual.bills, savings: rec.actual.savings, source: 'you' as const };
-    if (period.payday > today) return null;
-    const a = actualSplit({
-      txns,
-      payday: period.payday,
-      nextPayday: periodByIndex(settings.pay, period.index + 1).payday,
-      billsAccountId: settings.budget.billsAccountId ?? rawBills?.id ?? null, // your pick, else the account Pebbles found for bills
-      savingsAccountId: gAcct?.id ?? null,
-      net,
-    });
-    return a.bills > 0 || a.savings > 0 ? { net, bills: a.bills, savings: a.savings, source: 'bank' as const } : null;
-  };
   const planFor: AppData['planFor'] = (index) => {
     const period = periodByIndex(settings.pay, index);
     if (movesFor && period.start === movesFor.period.start)
@@ -608,9 +616,12 @@ export function computeData(version: number, today: ISODate): AppData {
           notes: [],
         }
       : rebuilt;
+    const actual = actualFor(period, net);
     const moves = paydayMoves({
       period,
       plan: p,
+      happened: actual && (actual.source === 'you' || diffDays(today, period.payday) > 6) ? actualView(p, actual) : null,
+      payInBills: !!payInto(txns, period.payday, rec?.actualNet ?? null, settings.budget.billsAccountId ?? null),
       goals,
       savingsName,
       states: movesState,
@@ -618,7 +629,7 @@ export function computeData(version: number, today: ISODate): AppData {
       billsAccountName: settings.budget.billsAccountId && cov.bills ? cov.bills.account.name : null,
       billsSteady: !!steady,
     });
-    return { period, estimate, plan: p, moves, isPast: true, saved: !!s, received: cameIn(rec, today), actual: actualFor(period, net) };
+    return { period, estimate, plan: p, moves, isPast: true, saved: !!s, received: cameIn(rec, today), actual };
   };
 
   // your usual savings per paycheck, for anything that looks ahead: what you've really been depositing (once

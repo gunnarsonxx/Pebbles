@@ -43,17 +43,25 @@ export function paydayMoves(opts: {
   billsAccountName?: string | null; // a bills-only account you top up from each check
   billsThrough?: ISODate; // the top-up covers bills due before this payday
   billsSteady?: boolean; // the same amount every check
-  billsMoved?: { moved: number; left: number; out: number; done: boolean } | null; // how this check's bills money is going
+  billsMoved?: { moved: number; left: number; out: number; done: boolean; unseen?: boolean } | null; // how this check's bills money is going
   payInBills?: boolean; // the check lands in the Bills account: the bills part stays, the rest moves out
   spendingName?: string | null;
   debts?: { name: string; amount: number }[]; // this check's debt payments
+  happened?: { bills: number; savings: number; essentials: number; enjoy: number } | null; // where the check really went, once that's known
   sweep?: { amount: number; from: string } | null; // last check's money you didn't spend, to save
 }): Move[] {
   const { period, plan, goals, savingsName, states, bonusMonth } = opts;
   const st = (k: MoveKey) => states.get(moveId(period, k));
   const goalName = (id: string) => goals.find((g) => g.id === id)?.name ?? 'a goal';
   const moves: Move[] = [];
-  if (plan.savings > 0) {
+  const h = opts.happened ?? null;
+  const was = (key: MoveKey, title: string, detail: string, amount: number) => moves.push({ key, title, detail, amount, checkable: false, done: true, auto: false });
+  if (h) {
+    const into = opts.billsAccountName ?? 'Checking';
+    was('bills', opts.payInBills ? `Left ${exactUsd(h.bills)} in ${into}` : `${exactUsd(h.bills)} Went to ${opts.billsAccountName ?? 'Bills'}`, 'For your bills', h.bills);
+    was('save', h.savings > 0 ? `Moved ${exactUsd(h.savings)} to ${savingsName}` : 'Nothing to Savings This Check', h.savings > 0 ? 'Into your goals' : '', h.savings);
+  }
+  if (!h && plan.savings > 0) {
     const split = plan.allocations.map((a) => `${goalName(a.goalId)} ${exactUsd(a.amount)}`).join(' · ');
     moves.push({
       key: 'save',
@@ -76,7 +84,9 @@ export function paydayMoves(opts: {
       auto: !!st('sweep')?.auto,
     });
   }
-  if (opts.billsAccountName && plan.billsTopUp) {
+  if (h) {
+    // said above
+  } else if (opts.billsAccountName && plan.billsTopUp) {
     const through = opts.billsThrough ? new Date(opts.billsThrough + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : 'the next payday';
     moves.push(
       plan.bills > 0
@@ -86,8 +96,8 @@ export function paydayMoves(opts: {
             detail: billsDetail(opts, through),
             amount: plan.bills,
             checkable: true,
-            done: st('bills')?.done ?? !!opts.billsMoved?.done,
-            auto: st('bills')?.auto ?? !!opts.billsMoved?.done,
+            done: st('bills')?.done ?? (!!opts.billsMoved?.done && !opts.billsMoved.unseen),
+            auto: st('bills')?.auto ?? (!!opts.billsMoved?.done && !opts.billsMoved.unseen),
           }
         : {
             key: 'bills',
@@ -124,21 +134,30 @@ export function paydayMoves(opts: {
     });
   }
   // keep = groceries/gas + the rest
-  const keep = round2(plan.essentials + Math.max(0, plan.personal));
-  const groceries = Math.min(keep, round2(plan.essentials));
-  moves.push({
-    key: 'spend',
-    title: opts.payInBills && opts.spendingName ? `Move ${usd(keep, true)} to ${opts.spendingName} for You` : `Keep ${usd(keep, true)} for You`,
-    detail:
-      plan.personal > 0
-        ? `${usd(groceries, true)} of it for groceries and gas; the other ${usd(keep - groceries, true)} is guilt-free.`
-        : `That covers groceries and gas. Nothing extra to play with this check.`,
-    amount: plan.essentials + Math.max(0, plan.personal),
-    checkable: false,
-    done: false,
-    auto: false,
-  });
-  if (bonusMonth && plan.personal > 50) {
+  const keep = h ? round2(h.essentials + h.enjoy) : round2(plan.essentials + Math.max(0, plan.personal));
+  const groceries = Math.min(keep, round2(h ? h.essentials : plan.essentials));
+  if (h)
+    was(
+      'spend',
+      `Kept ${exactUsd(keep)} for You`,
+      keep > groceries ? `${exactUsd(groceries)} for groceries and gas; the other ${exactUsd(keep - groceries)} is guilt-free.` : 'For groceries and gas',
+      keep,
+    );
+  else
+    moves.push({
+      key: 'spend',
+      title: opts.payInBills && opts.spendingName ? `Move ${usd(keep, true)} to ${opts.spendingName} for You` : `Keep ${usd(keep, true)} for You`,
+      detail:
+        plan.personal > 0
+          ? `${usd(groceries, true)} of it for groceries and gas; the other ${usd(keep - groceries, true)} is guilt-free.`
+          : `That covers groceries and gas. Nothing extra to play with this check.`,
+      amount: plan.essentials + Math.max(0, plan.personal),
+      checkable: false,
+      done: false,
+      auto: false,
+    });
+  // (with the same amount to bills every check, a third check has the same bills as the others: nothing extra)
+  if (st('bonus')?.done || (bonusMonth && !opts.billsSteady && !h && plan.personal > 50)) {
     const extra = Math.floor(plan.personal * 0.5);
     moves.push({
       key: 'bonus',

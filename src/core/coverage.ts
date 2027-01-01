@@ -206,6 +206,7 @@ export interface LastBills {
   left: number; // still to move in (or back in)
   out: number; // still to move out of the Bills account: the check's savings and spending money
   done: boolean; // all set, or you checked it off
+  behind: boolean; // (the same, even once you've checked it off)
   unseen: boolean; // the balance says money has left that the bank hasn't listed yet: go by the balance
 }
 
@@ -230,9 +231,10 @@ export function lastBills(opts: {
   // balances are live, but a bank can take a day to list transfers: with less in the account than the check and
   // everything listed since, money has already moved, so don't ask for it again
   const listed = dep ? txns.filter((t) => t.accountId === billsAccountId && t.date >= dep.date && t.date <= today).reduce((sum, t) => sum + t.amount, 0) : 0;
-  const unseen = checked == null && !!dep && opts.balance != null && opts.balance < listed - 1;
+  const behind = !!dep && opts.balance != null && opts.balance < listed - 1;
+  const unseen = checked == null && behind;
   const done = checked ?? (unseen || (left < 1 && out < 1));
-  return { payday, planned, check: dep?.amount ?? null, moved, done, unseen, left: done ? 0 : left, out: done ? 0 : out };
+  return { payday, planned, check: dep?.amount ?? null, moved, done, behind, unseen, left: done ? 0 : left, out: done ? 0 : out };
 }
 
 /** The same, but only asking to move out what the account can spare after the bills due before the next payday. */

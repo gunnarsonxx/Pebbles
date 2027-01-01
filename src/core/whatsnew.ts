@@ -8,6 +8,16 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: 18,
+    date: '2027-01-01',
+    title: 'Your check’s card shows what really happened',
+    items: [
+      'The payday card and its steps switch from the plan to where the money really went, from your bank or from what you enter.',
+      'A note about why a number changed only shows on the check it’s about.',
+      'No more bonus paycheck step when the same amount goes to bills every check.',
+    ],
+  },
+  {
     id: 17,
     date: '2027-01-01',
     title: 'Your paycheck is recognized in the Bills account',
