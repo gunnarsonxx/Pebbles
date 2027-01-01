@@ -174,8 +174,8 @@ export function paydayMoves(opts: {
 
 /** A paycheck deposit near payday, if the bank data shows one. */
 const PAYROLL = /PAYROLL|\bPAYRL\b|DIR(ECT)?\s*DEP|\bDD\b|PAYCHECK|SALARY|\bWAGES?\b|\bADP\b|PAYCHEX|GUSTO|DAYFORCE|CERIDIAN|WORKDAY|PAYLOCITY|PAYCOM|UKG|\bPPD\b/i;
-const NOT_PAY = /TRANSFER|XFER|ZELLE|VENMO|CASH\s*APP|PAYPAL|REFUND|INTEREST|MARCUS|GOLDMAN|DAILYPAY|DAILY\s*PAY|REVERSAL/i;
-const payerKey = (d: string) =>
+export const NOT_PAY = /TRANSFER|XFER|ZELLE|VENMO|CASH\s*APP|PAYPAL|REFUND|INTEREST|MARCUS|GOLDMAN|DAILYPAY|DAILY\s*PAY|REVERSAL/i;
+export const payerKey = (d: string) =>
   d
     .toUpperCase()
     .replace(/[^A-Z ]/g, ' ')

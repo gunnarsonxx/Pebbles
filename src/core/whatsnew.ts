@@ -13,6 +13,8 @@ export const WHATS_NEW: WhatsNewEntry[] = [
     title: 'Your check’s card shows what really happened',
     items: [
       'The payday card and its steps switch from the plan to where the money really went, from your bank or from what you enter.',
+      'Spending: a check counts in the month of its payday, rent sent by Venmo counts as rent, and moving your own money isn’t money in.',
+      'Spending: tap Money In or Money Out to see every line in the total.',
       'A note about why a number changed only shows on the check it’s about.',
       'No more bonus paycheck step when the same amount goes to bills every check.',
     ],

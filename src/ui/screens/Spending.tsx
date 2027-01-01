@@ -1,10 +1,11 @@
+import { monthLines, type SpendTxn } from '../../core/spendview';
 import { useMemo, useState } from 'react';
 import { CalendarPlus, ChevronLeft, ChevronRight, Landmark, ReceiptText, Search } from 'lucide-react';
 import type { AppData } from '../../data/useData';
 import { CategoryBars, MonthBars } from '../charts';
 import { CategoryIcon, Empty, Field, FoldCard, Sheet, ToggleRow, TextInput, useToast } from '../components';
-import { summarizeMonth, monthsWithData, withRentAsBill } from '../../core/analytics';
-import { addMonths, fmtDay, fmtMonth, monthKey } from '../../core/dates';
+import { summarizeMonth, monthsWithData } from '../../core/analytics';
+import { addMonths, fmtDay, fmtMonth, monthKey, fmtShort } from '../../core/dates';
 import { CATEGORIES, categoryOf, GROUP_LABEL, type CategoryGroup } from '../../core/categories';
 import { exactUsd, usd } from '../../core/money';
 import { topMerchants } from '../../core/insights';
@@ -47,7 +48,8 @@ function ReceiptBreakdown({ data, month }: { data: AppData; month: string }) {
 }
 
 export function TransactionsView({ data, openImport }: { data: AppData; openImport: () => void }) {
-  const months = monthsWithData(data.txns);
+  const txns = data.spend;
+  const months = monthsWithData(txns);
   const thisMonth = monthKey(data.today);
   const latest = months[months.length - 1] ?? thisMonth;
   const oldest = months[0] ?? thisMonth;
@@ -57,8 +59,8 @@ export function TransactionsView({ data, openImport }: { data: AppData; openImpo
   const [catFilter, setCatFilter] = useState<string | null>(null);
   const [editing, setEditing] = useState<Transaction | null>(null);
   const [showAll, setShowAll] = useState(false);
+  const [lines, setLines] = useState<'in' | 'out' | null>(null);
 
-  const txns = useMemo(() => withRentAsBill(data.txns, data.bills), [data.txns, data.bills]);
   const sum = useMemo(() => summarizeMonth(txns, month), [txns, month]);
   const series = useMemo(
     () =>
@@ -81,7 +83,7 @@ export function TransactionsView({ data, openImport }: { data: AppData; openImpo
   const monthTxns = txns.filter((t) => monthKey(t.date) === month);
   const filtered = monthTxns.filter((t) => (!catFilter || t.category === catFilter) && (!query || (t.description + ' ' + t.merchant).toLowerCase().includes(query.toLowerCase())));
   const visible = showAll ? filtered : filtered.slice(0, 60);
-  const byDay = [...visible.reduce((m, t) => m.set(t.date, [...(m.get(t.date) ?? []), t]), new Map<string, Transaction[]>())];
+  const byDay = [...visible.reduce((m, t) => m.set(t.date, [...(m.get(t.date) ?? []), t]), new Map<string, SpendTxn[]>())];
   const synced = Math.max(0, ...data.links.map((l) => l.lastSync ?? 0));
   const checked = synced ? ` · checked ${new Date(synced).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : '';
   const merchants = topMerchants(
@@ -123,8 +125,8 @@ export function TransactionsView({ data, openImport }: { data: AppData; openImpo
 
       <div className="card">
         <div className="money-row">
-          <Stat label="Money In" value={usd(sum.income, true)} />
-          <Stat label="Money Out" value={usd(sum.spending, true)} />
+          <Stat label="Money In" value={usd(sum.income, true)} onTap={() => setLines('in')} />
+          <Stat label="Money Out" value={usd(sum.spending, true)} onTap={() => setLines('out')} />
           <Stat label={sum.net >= 0 ? 'Kept' : 'Overspent'} value={usd(Math.abs(sum.net), true)} tone={sum.net >= 0 ? 'good' : 'bad'} />
         </div>
         {sum.saved > 0 && <div className="tiny muted money-note">{exactUsd(sum.saved)} moved to savings</div>}
@@ -222,6 +224,7 @@ export function TransactionsView({ data, openImport }: { data: AppData; openImpo
                     <div className="strong ellipsis">{t.merchant || t.description}</div>
                     <div className="tiny muted ellipsis">
                       {categoryOf(t.category).name}
+                      {t.bankDate ? ` · ${fmtShort(t.bankDate)} at your bank` : ''}
                       {t.pending ? ' · pending' : ''}
                       {t.dupOf ? ' · paid via PayPal (counted there)' : t.excluded ? ' · not counted' : ''}
                     </div>
@@ -243,12 +246,68 @@ export function TransactionsView({ data, openImport }: { data: AppData; openImpo
         </FoldCard>
       </div>
 
+      {lines && (
+        <LinesSheet
+          kind={lines}
+          txns={txns}
+          month={month}
+          total={lines === 'in' ? sum.income : sum.spending}
+          onPick={(t) => setEditing(data.txns.find((x) => x.id === t.id) ?? t)}
+          onClose={() => setLines(null)}
+        />
+      )}
       {editing && <TxnSheet txn={editing} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: 'good' | 'bad' }) {
+/** What a month's total is made of, line by line, and what was left out of it. */
+function LinesSheet({ kind, txns, month, total, onPick, onClose }: { kind: 'in' | 'out'; txns: SpendTxn[]; month: string; total: number; onPick: (t: SpendTxn) => void; onClose: () => void }) {
+  const [open, setOpen] = useState(false);
+  const all = monthLines(txns, month);
+  const skipped = all.skipped.filter((t) => (kind === 'in' ? t.amount > 0 : t.amount < 0));
+  const row = (t: SpendTxn, off = false) => (
+    <button key={t.id} className="list-item" style={{ width: '100%', color: 'inherit', textAlign: 'left', padding: '8px 0' }} onClick={() => onPick(t)}>
+      <div className="grow" style={{ minWidth: 0 }}>
+        <div className="strong ellipsis">{t.merchant || t.description}</div>
+        <div className="tiny muted ellipsis">
+          {fmtShort(t.date)} · {categoryOf(t.category).name}
+          {t.bankDate ? ` · ${fmtShort(t.bankDate)} at your bank` : ''}
+        </div>
+      </div>
+      <div className="amount" style={off ? { opacity: 0.5 } : undefined}>
+        {exactUsd(kind === 'out' ? -t.amount : t.amount)}
+      </div>
+    </button>
+  );
+  return (
+    <Sheet title={`Money ${kind === 'in' ? 'In' : 'Out'} · ${fmtMonth(month)}`} onClose={onClose}>
+      <div className="row between strong" style={{ marginBottom: 6 }}>
+        <span>Total</span>
+        <span className="num">{exactUsd(total)}</span>
+      </div>
+      {all[kind].map((t) => row(t))}
+      {!all[kind].length && <p className="small muted">Nothing this month.</p>}
+      {skipped.length > 0 && (
+        <div className="mt">
+          <button className="link-btn small" onClick={() => setOpen(!open)} aria-expanded={open}>
+            {open ? 'Hide' : 'Show'} {skipped.length} Not Counted
+          </button>
+          {open && skipped.map((t) => row(t, true))}
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+function Stat({ label, value, tone, onTap }: { label: string; value: string; tone?: 'good' | 'bad'; onTap?: () => void }) {
+  if (onTap)
+    return (
+      <button onClick={onTap} className="money-tap" aria-label={`${label} ${value}, show what’s in it`}>
+        <div className="tiny muted strong">{label} ›</div>
+        <div className="num">{value}</div>
+      </button>
+    );
   return (
     <div>
       <div className="tiny muted strong">{label}</div>

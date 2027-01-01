@@ -1,3 +1,4 @@
+import { spendTxns, type SpendTxn } from '../core/spendview';
 import { COMMUNITY } from '../core/edition';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { store } from './store';
@@ -124,6 +125,8 @@ export interface AppData {
   goals: Goal[];
   contributions: Contribution[];
   txns: Transaction[];
+  /** the same transactions as Money In and Money Out count them (see core/spendview) */
+  spend: SpendTxn[];
   accounts: Account[];
   rules: CategoryRule[];
   imports: ImportBatch[];
@@ -460,9 +463,10 @@ export function computeData(version: number, today: ISODate): AppData {
   const ot = overtimeDeductionEstimate(otPremiumYtd, annualized, settings, yrRules);
 
   const upcomingPaydays = Array.from({ length: 14 }, (_, k) => periodByIndex(settings.pay, upPeriod.index + k).payday);
+  const spend = spendTxns({ txns, accounts, bills, pay: settings.pay, paychecks: paychecks.values() });
   const notes = generateInsights({
     settings,
-    txns,
+    txns: spend,
     bills: planBills,
     goals,
     contributions,
@@ -965,6 +969,7 @@ export function computeData(version: number, today: ISODate): AppData {
     goals,
     contributions,
     txns,
+    spend,
     accounts,
     rules,
     imports,
