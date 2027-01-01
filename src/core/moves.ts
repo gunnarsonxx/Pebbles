@@ -182,7 +182,15 @@ export function findPaycheckDeposit(txns: Transaction[], payday: ISODate, expect
   });
   // posted before pending, then closest to what was expected
   candidates.sort((a, b) => Number(!!a.pending) - Number(!!b.pending) || Math.abs(a.amount - expected) - Math.abs(b.amount - expected));
-  return candidates[0] ?? null;
+  if (candidates[0]) return candidates[0];
+  // nothing says "payroll", but one deposit is this check's amount to the cent, and it didn't come out of another account of yours
+  return (
+    txns.find((t) => {
+      const days = diffDays(t.date, payday);
+      if (Math.abs(t.amount - expected) > 0.005 || t.amount <= 0 || days < -4 || days > 3) return false;
+      return !txns.some((o) => o.accountId !== t.accountId && Math.abs(o.amount + t.amount) < 0.005 && Math.abs(diffDays(o.date, t.date)) <= 3);
+    }) ?? null
+  );
 }
 
 /** A transfer to savings after payday that matches the planned amount. */

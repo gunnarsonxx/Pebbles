@@ -379,6 +379,13 @@ export async function runAutopilot(): Promise<void> {
       if (dep && !dep.pending) await store.put('paychecks', { ...rec, actualNet: rec.note === 'From pay stub' ? rec.actualNet : dep.amount, depositPending: false });
     }
 
+    // 2b) the check's own deposit, found by its exact amount: call it a paycheck, so later ones from there are known too
+    for (const rec of d.paychecks.values()) {
+      if (!rec.received || rec.actualNet == null || diffDays(d.today, rec.payday) > 14) continue;
+      const dep = findPaycheckDeposit(d.txns, rec.payday, rec.actualNet);
+      if (dep && dep.category !== 'paycheck' && Math.abs(dep.amount - rec.actualNet) < 0.005) await store.put('transactions', { ...dep, category: 'paycheck', excluded: false });
+    }
+
     // 2) the paycheck landed → record it (direct deposit often shows up a day or two early)
     const m = d.movesFor;
     if (m && addDays(m.period.payday, -4) <= d.today) {

@@ -23,10 +23,10 @@ const OWN = new Set(['transfer', 'savings', 'cc_payment']);
  * Your own money moving through an account over some days: what came in (not pay or interest), and what went out to
  * your other accounts. Bills going out aren't counted, so moving money back and forth cancels out.
  */
-export function ownMoves(opts: { txns: Transaction[]; accountId: string; from: ISODate; to: ISODate }): { in: number; out: number; found: Transaction[] } {
+export function ownMoves(opts: { txns: Transaction[]; accountId: string; from: ISODate; to: ISODate; pay?: Transaction | null }): { in: number; out: number; found: Transaction[] } {
   const { txns, accountId, from, to } = opts;
   const mine = txns.filter((t) => t.accountId === accountId && t.date >= from && t.date <= to);
-  const found = mine.filter((t) => t.amount > 0 && !/INTEREST/i.test(t.description) && !isPay(t));
+  const found = mine.filter((t) => t.amount > 0 && !/INTEREST/i.test(t.description) && !isPay(t) && t.id !== opts.pay?.id);
   const used = new Set<string>();
   let out = 0;
   for (const o of mine.filter((t) => t.amount < 0)) {
@@ -55,7 +55,7 @@ export function actualSplit(opts: { txns: Transaction[]; payday: ISODate; nextPa
   const last = addDays(opts.nextPayday, -1);
   const to = nextDep && addDays(nextDep.date, -1) < last ? addDays(nextDep.date, -1) : last;
   const inWindow = (t: Transaction) => t.date >= from && t.date <= to;
-  const own = opts.billsAccountId ? ownMoves({ txns: opts.txns, accountId: opts.billsAccountId, from: dep?.date ?? from, to }) : { in: 0, out: 0, found: [] };
+  const own = opts.billsAccountId ? ownMoves({ txns: opts.txns, accountId: opts.billsAccountId, from: dep?.date ?? from, to, pay: dep }) : { in: 0, out: 0, found: [] };
   // (nothing seen going out yet: the bank can't tell what stayed for bills)
   const stayed = dep && own.out > 0 ? dep.amount : 0;
   const bills = { total: round2(Math.max(0, stayed + own.in - own.out)), found: own.found };

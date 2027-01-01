@@ -206,6 +206,7 @@ export interface LastBills {
   left: number; // still to move in (or back in)
   out: number; // still to move out of the Bills account: the check's savings and spending money
   done: boolean; // all set, or you checked it off
+  unseen: boolean; // the balance says money has left that the bank hasn't listed yet: go by the balance
 }
 
 /** Only for the week of payday: after that, what's in the account is what's in the account. */
@@ -217,16 +218,27 @@ export function lastBills(opts: {
   checked: boolean | null;
   txns: Transaction[];
   billsAccountId: string | null;
+  balance?: number | null; // what the Bills account holds now
 }): LastBills | null {
   const { planned, payday, today, checked, txns, billsAccountId } = opts;
   if (!billsAccountId || planned <= 0 || diffDays(today, payday) > 6) return null;
   const dep = payInto(txns, payday, opts.net, billsAccountId);
-  const own = ownMoves({ txns, accountId: billsAccountId, from: dep?.date ?? addDays(payday, -2), to: today });
+  const own = ownMoves({ txns, accountId: billsAccountId, from: dep?.date ?? addDays(payday, -2), to: today, pay: dep });
   const moved = r2(Math.max(0, (dep?.amount ?? 0) + own.in - own.out));
   const left = r2(Math.max(0, planned - moved));
   const out = dep ? r2(Math.max(0, moved - planned)) : 0;
-  const done = checked ?? (left < 1 && out < 1);
-  return { payday, planned, check: dep?.amount ?? null, moved, done, left: done ? 0 : left, out: done ? 0 : out };
+  // balances are live, but a bank can take a day to list transfers: with less in the account than the check and
+  // everything listed since, money has already moved, so don't ask for it again
+  const listed = dep ? txns.filter((t) => t.accountId === billsAccountId && t.date >= dep.date && t.date <= today).reduce((sum, t) => sum + t.amount, 0) : 0;
+  const unseen = checked == null && !!dep && opts.balance != null && opts.balance < listed - 1;
+  const done = checked ?? (unseen || (left < 1 && out < 1));
+  return { payday, planned, check: dep?.amount ?? null, moved, done, unseen, left: done ? 0 : left, out: done ? 0 : out };
+}
+
+/** The same, but only asking to move out what the account can spare after the bills due before the next payday. */
+export function keepForBills(l: LastBills, spare: number): LastBills {
+  const out = r2(Math.min(l.out, Math.max(0, spare)));
+  return out < 1 ? { ...l, out: 0, done: l.done || l.left < 1 } : { ...l, out };
 }
 
 /**

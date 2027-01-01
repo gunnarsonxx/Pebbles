@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { actualSplit } from './actual';
-import { cashAmount, lastBills, steadyBillsPlan } from './coverage';
+import { cashAmount, keepForBills, lastBills, steadyBillsPlan } from './coverage';
 import { billDueDates, setOnce } from './budget';
 import { addDays } from './dates';
 import { mergeChanges } from './why';
@@ -176,6 +176,28 @@ describe('a check that lands in the Bills account', () => {
     expect(at([pay(), ...both(280, 'sav'), ...both(595.25)])).toMatchObject({ moved: 625, out: 0, left: 0, done: true });
     // rent and bills going out don't count as your money moving
     expect(at([pay(), ...both(875.25), t('bills', -905.6, 'VENMO PAYMENT', 'p2p')])).toMatchObject({ moved: 625, done: true });
+  });
+  it('a deposit that doesn’t say payroll is still the check, by its exact amount, and never “moved in”', () => {
+    const odd = t('bills', 1500.25, 'ACME CO 8841', 'income_other');
+    expect(at([odd])).toMatchObject({ check: 1500.25, moved: 1500.25, out: 875.25, done: false });
+    expect(at([odd, ...both(875.25)])).toMatchObject({ moved: 625, out: 0, done: true });
+    // money from another account of yours, for the same amount, isn't a check
+    expect(at([t('bills', 1500.25, 'FUNDS TRANSFER'), t('spend', -1500.25, 'FUNDS TRANSFER')]).check).toBeNull();
+  });
+  it('the bank hasn’t listed your transfers yet: goes by the balance, until you say or they show up', () => {
+    const o = { planned: 625, net: 1500.25, payday: '2027-01-01', today: '2027-01-01', billsAccountId: 'bills', txns: [pay()] };
+    expect(lastBills({ ...o, checked: null, balance: 1400 })).toMatchObject({ unseen: true, out: 0, left: 0, done: true });
+    expect(lastBills({ ...o, checked: null, balance: 1800 })).toMatchObject({ unseen: false, out: 875.25, done: false }); // still all there
+    expect(lastBills({ ...o, checked: true, balance: 1400 })).toMatchObject({ unseen: false, done: true });
+    const listed = [...o.txns, ...both(400)];
+    expect(lastBills({ ...o, txns: listed, checked: null, balance: 1400 })).toMatchObject({ unseen: false, moved: 1100.25, out: 475.25 });
+    expect(lastBills({ ...o, txns: listed, checked: true, balance: 1400 })).toMatchObject({ moved: 1100.25, out: 0, done: true });
+  });
+  it('never asks to move out what the bills before payday need', () => {
+    const l = at([pay(), ...both(300)]); // 575.25 still to move out
+    expect(keepForBills(l, 900)).toMatchObject({ out: 575.25, done: false });
+    expect(keepForBills(l, 420)).toMatchObject({ out: 420, done: false });
+    expect(keepForBills(l, -50)).toMatchObject({ out: 0, done: true });
   });
   it('moved too much out, then back: only where it ended up matters', () => {
     const over = [pay(), ...both(1128.57)];

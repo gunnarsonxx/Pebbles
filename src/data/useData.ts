@@ -61,7 +61,20 @@ import { retireNow, type RetireNow } from '../core/retire';
 import type { Change, Debt, DebtSettings } from '../core/types';
 import { dailyPayAdvances, type Advances } from '../core/dailypay';
 import { emergencyStatus, type EmergencyStatus } from '../core/emergency';
-import { billPaid, billsAccount, billsLedger, coverage, lastBills, spendingAccount, steadyBillsPlan, type Coverage, type SteadyPlan, type LastBills, type LedgerCycle } from '../core/coverage';
+import {
+  billPaid,
+  billsAccount,
+  billsLedger,
+  coverage,
+  keepForBills,
+  lastBills,
+  spendingAccount,
+  steadyBillsPlan,
+  type Coverage,
+  type SteadyPlan,
+  type LastBills,
+  type LedgerCycle,
+} from '../core/coverage';
 
 export const debtSettings = (s: Settings): DebtSettings => s.budget.debt ?? { extraPerCheck: 0, order: 'small' };
 
@@ -353,7 +366,7 @@ export function computeData(version: number, today: ISODate): AppData {
   // the last check's money, while it's still being moved where it goes
   const landed = periodByIndex(settings.pay, upPeriod.index - (nextPayday === upPeriod.payday ? 1 : 0));
   const landedRec = paychecks.get(landed.start);
-  const lastMoved = cameIn(landedRec, today)
+  const moving = cameIn(landedRec, today)
     ? lastBills({
         planned: landedRec?.split?.bills ?? 0,
         net: landedRec?.actualNet ?? null,
@@ -362,10 +375,10 @@ export function computeData(version: number, today: ISODate): AppData {
         checked: movesState.get(`${landed.start}:bills`)?.done ?? null,
         txns,
         billsAccountId: settings.budget.billsAccountId ?? null,
+        balance: rawBills ? (rawBills.available ?? rawBills.balance) : null,
       })
     : null;
-  const incoming = lastMoved ? round2(lastMoved.left - lastMoved.out) : 0;
-  const cov = coverage({
+  const covOpts = {
     billsAccount: bAcct,
     spendingAccount: spendingAccount(planAccounts, settings.budget.spendingAccountId, bAcct),
     bills: planBills,
@@ -374,8 +387,12 @@ export function computeData(version: number, today: ISODate): AppData {
     nextPayday,
     followingPayday,
     essentialsMonthly: essentials.totalMonthly,
-    reserved: lastMoved?.out ?? 0,
-  });
+  };
+  // never ask for money to be moved out that the bills before the next payday need
+  const free = moving && moving.out > 0 ? coverage(covOpts).bills : null;
+  const lastMoved = moving && free ? keepForBills(moving, round2(free.balance - free.dueBeforePayday)) : moving;
+  const incoming = lastMoved ? round2(lastMoved.left - lastMoved.out) : 0;
+  const cov = coverage({ ...covOpts, reserved: lastMoved?.out ?? 0 });
   // only once you've told Pebbles which account is bills-only; otherwise the old "share of bills" plan
   // before the check: what it has to add for bills through the check after it; after it landed: what's still missing
   // "same amount every check": one steady amount that a 12-month run-through shows pays every bill on time

@@ -427,7 +427,12 @@ export function GuidelinesCard({ data }: { data: AppData }) {
 /** Before payday: is what's in checking enough for the bills still due, plus groceries and gas? */
 
 /** The week of payday: how much of the check that came in is for bills, and what's still to move. */
-function LastCheckBills({ l, account }: { l: NonNullable<AppData['lastBills']>; account: string }) {
+function LastCheckBills({ data, l, account }: { data: AppData; l: NonNullable<AppData['lastBills']>; account: string }) {
+  const up = data.upcoming.period;
+  const finish = async () => {
+    const { period, plan } = data.planFor(up.payday === l.payday ? up.index : up.index - 1);
+    await setMove(period, plan, 'bills', true);
+  };
   const direct = l.check != null;
   const went = direct ? round2(l.check! - l.moved) : l.moved;
   return (
@@ -444,7 +449,9 @@ function LastCheckBills({ l, account }: { l: NonNullable<AppData['lastBills']>; 
             <span className="num">{usd(went)}</span>
           </div>
         )}
-        {l.left > 0 || l.out > 0 ? (
+        {l.unseen ? (
+          <div className="tiny muted">Your bank hasn’t listed your transfers yet, so this goes by your balance.</div>
+        ) : l.left > 0 || l.out > 0 ? (
           <div className="row between small">
             <span>{l.out > 0 ? 'Still to move out' : direct ? 'Move back in' : 'Still to move in'}</span>
             <span className="num warn">{usd(l.out || l.left)}</span>
@@ -453,6 +460,11 @@ function LastCheckBills({ l, account }: { l: NonNullable<AppData['lastBills']>; 
           <div className="tiny good row gap-s">
             <Check size={12} /> All set
           </div>
+        )}
+        {(l.unseen || l.left > 0 || l.out > 0) && (
+          <button className="btn small mt-s" onClick={() => void finish()}>
+            I’m Done Moving Money
+          </button>
         )}
       </div>
     </div>
@@ -517,7 +529,7 @@ export function CoverageCard({ data, part }: { data: AppData; part?: 'now' | 'ah
   };
   return (
     <div className={`card coverage cov-${tone} mt`}>
-      {showNow && data.lastBills && <LastCheckBills l={data.lastBills} account={b.account.name} />}
+      {showNow && data.lastBills && <LastCheckBills data={data} l={data.lastBills} account={b.account.name} />}
       <div className="eyebrow">{part === 'now' ? `Bills Until ${next}` : st ? 'Bills · Same Every Check' : `Bills Through ${through}`}</div>
       <div className={`strong ${b.status === 'short' ? 'bad' : ''}`} style={{ fontSize: 17, marginTop: 2 }}>
         {part === 'now'

@@ -8,6 +8,16 @@ export interface WhatsNewEntry {
 
 export const WHATS_NEW: WhatsNewEntry[] = [
   {
+    id: 17,
+    date: '2027-01-01',
+    title: 'Your paycheck is recognized in the Bills account',
+    items: [
+      'A check that doesn’t say “payroll” is found by its exact amount, and no longer counts as money you moved in.',
+      'If your bank hasn’t listed your transfers yet, Pebbles goes by your balance. Tap I’m Done Moving Money when you’re finished.',
+      'Pebbles never asks you to move out money the bills before payday need.',
+    ],
+  },
+  {
     id: 16,
     date: '2027-01-01',
     title: 'Raises, exact amounts, and a steadier bills top-up',
